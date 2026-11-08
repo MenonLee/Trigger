@@ -73,3 +73,8 @@ Plugins/**/Intermediate/*
 
 # Cache files for the editor to use
 DerivedDataCache/*
+
+# Local backups and IDE migration logs
+/Backup/
+/UpgradeLog.htm
+

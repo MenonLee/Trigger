@@ -1,0 +1,7 @@
+param([string]$ServerAddress)
+$project=Join-Path (Split-Path $PSScriptRoot -Parent) 'Study02.uproject'
+$editor='D:/UnrealEngine/UE_5.7/Engine/Binaries/Win64/UnrealEditor.exe'
+if (!(Test-Path -LiteralPath $editor)) { throw 'Set the installed UnrealEditor.exe path in this script.' }
+$destination='/Game/Game/Maps/PostApo_LAN_Test?listen'
+if ($ServerAddress) { $destination=$ServerAddress }
+Start-Process -FilePath $editor -ArgumentList @($project,$destination,'-game','-windowed','-ResX=1280','-ResY=720','-log')
