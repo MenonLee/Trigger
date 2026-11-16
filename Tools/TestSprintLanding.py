@@ -6,6 +6,7 @@ w=unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_game_world()
 pc=unreal.GameplayStatics.get_player_controller(w,0)
 pawn=unreal.GameplayStatics.get_player_character(w,0)
 assert pawn,'Start PIE with a player'
+origin=pawn.get_actor_transform();rotation=pc.get_control_rotation()
 move=pawn.get_component_by_class(unreal.CharacterMovementComponent)
 anim=next(c.get_anim_instance() for c in pawn.get_components_by_class(unreal.SkeletalMeshComponent) if c.get_anim_instance() and c.get_anim_instance().get_class().get_name()=='FirstPerson_AnimBP_C')
 wall=next(a for a in unreal.GameplayStatics.get_all_actors_of_class(w,unreal.StaticMeshActor) if a.static_mesh_component.static_mesh and a.static_mesh_component.static_mesh.get_name().startswith('SM_MetalPlate'))
@@ -16,6 +17,7 @@ data={'phase':0,'t':time.perf_counter(),'air':False,'rows':[],'samples':[]}
 def key(k,down): unreal.SystemLibrary.execute_console_command(w,'Input.'+('+' if down else '-')+'key '+k,pc)
 def finish(error=None):
  for k in ['W','LeftShift','SpaceBar']: key(k,False)
+ move.stop_movement_immediately();pawn.set_actor_transform(origin,False,True);pc.set_control_rotation(rotation)
  out.write_text(json.dumps({'rows':data['rows'],'samples':data['samples'],'error':error},indent=2))
  unreal.unregister_slate_post_tick_callback(handle)
 def tick(dt):
@@ -26,7 +28,7 @@ def tick(dt):
    key('W',True);key('LeftShift',True)
   elif phase==1:
    if elapsed<1:return
-   assert move.max_walk_speed==1200
+   assert move.max_walk_speed==960
    key('SpaceBar',True);data['air']=False;data['land']=None
   elif phase in [2,4]:
    if elapsed>.12:key('SpaceBar',False)
@@ -38,7 +40,7 @@ def tick(dt):
     if data['land'] is None:data['land']=now
     if now-data['land']>.15:
      delay=now-data['land'];data['rows'].append({'sprint_held':phase==2,'sample_time_after_landing':delay,'speed':speed,'max_speed':move.max_walk_speed})
-     assert move.max_walk_speed==(1200 if phase==2 else 600)
+     assert move.max_walk_speed==(960 if phase==2 else 600)
      assert abs(speed-move.max_walk_speed)<1
      if phase==4:finish();return
      data['phase']=3;data['t']=now;return
