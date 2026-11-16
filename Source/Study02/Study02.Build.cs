@@ -10,7 +10,7 @@ public class Study02 : ModuleRules
 	
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "PhysicsCore" });
 
-		PrivateDependencyModuleNames.AddRange(new string[] { "AnimationCore", "EnhancedInput" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "AnimationCore", "EnhancedInput", "SlateCore", "Slate" });
 
 		// Uncomment if you are using Slate UI
 		// PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });

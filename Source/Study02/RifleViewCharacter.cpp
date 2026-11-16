@@ -42,6 +42,11 @@ ARifleViewCharacter::ARifleViewCharacter()
 void ARifleViewCharacter::BeginPlay()
 {
     Super::BeginPlay();
+    // The screen HUD replaces the pack's floating ammo counter.
+    TArray<USceneComponent*> SceneComponents;
+    GetComponents(SceneComponents);
+    for (USceneComponent* Component : SceneComponents)
+        if (Component->GetFName() == TEXT("AmmoWidget")) Component->SetHiddenInGame(true);
     TArray<USkeletalMeshComponent*> Meshes;
     GetComponents(Meshes);
     for (USkeletalMeshComponent* Component : Meshes)
