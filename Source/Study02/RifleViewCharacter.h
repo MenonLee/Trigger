@@ -31,12 +31,15 @@ private:
     UPROPERTY(Transient) TObjectPtr<USkeletalMeshComponent> FirstPersonGloves;
     FTransform FirstPersonCameraTransform;
     void ApplyPerspective();
+    bool bSprintCanceled = false;
     void StartAim();
     void StopAim();
     void StartSprint();
+    void UpdateSprintShake();
     void StopSprint();
     void UpdateAimMovement();
     UPROPERTY() TObjectPtr<class UInputAction> AimAction;
     UPROPERTY() TObjectPtr<class UInputAction> SprintAction;
+    UPROPERTY() TSubclassOf<class UCameraShakeBase> SprintShake;
     UPROPERTY(Transient) TObjectPtr<class UTimelineComponent> AimTimeline;
 };

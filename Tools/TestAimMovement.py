@@ -1,4 +1,4 @@
-"""Run with `py .../Tools/TestRiflePerspective.py` in test-map PIE; stop PIE afterwards."""
+"""Run with `py .../Tools/TestAimMovement.py` in test-map PIE; stop PIE afterwards."""
 import unreal, time, json, traceback
 from pathlib import Path
 w=unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_game_world()
@@ -20,7 +20,11 @@ out=Path(unreal.Paths.project_saved_dir())/'LANPrototype/aim_movement_test.json'
 s={'phase':0,'t':time.perf_counter(),'checks':[],'poses':{}}
 
 def key(k,down):
- unreal.SystemLibrary.execute_console_command(w,'Input.'+('+' if down else '-')+'key '+k,pc)
+ # Action injection holds a value; forced keys generate repeated press/release events.
+ if k in ['LeftShift','RightMouseButton']:
+  action='IA_Sprint' if k=='LeftShift' else 'IA_ADS'
+  unreal.SystemLibrary.execute_console_command(w,'Input.'+('+' if down else '-')+'action '+action+(' 1' if down else ''),pc)
+ else:unreal.SystemLibrary.execute_console_command(w,'Input.'+('+' if down else '-')+'key '+k,pc)
 
 def check(ok,label):
  assert ok,label
@@ -50,24 +54,32 @@ def tick(dt):
    if phase<4:key(['W','A','S','D'][phase],True)
    else:key('W',True);key('LeftShift',True)
   elif phase==5:
-   check(not p.get_editor_property('bAiming') and not p.get_editor_property('ADS'),'Sprint cancels ADS while RMB held')
-   check(cam.field_of_view>89 and move.max_walk_speed==960,'Sprint restores FOV and speed')
-   key('RightMouseButton',False)
-  elif phase==6:key('RightMouseButton',True)
-  elif phase==7:
-   check(not p.get_editor_property('bAiming') and cam.field_of_view>89,'Cannot ADS while sprint held')
+   check(p.get_editor_property('bAiming') and not p.get_editor_property('bSprinting'),'ADS ignores sprint press')
+   check(cam.field_of_view<75 and move.max_walk_speed==300,'ADS retains zoom and speed')
    key('RightMouseButton',False);key('LeftShift',False)
-  elif phase==8:
-   check(move.max_walk_speed==600,'Sprint release restores normal speed')
+  elif phase==6:
+   check(move.max_walk_speed==600,'ADS release restores normal speed')
+   key('LeftShift',True)
+  elif phase==7:
+   check(p.get_editor_property('bSprinting') and move.max_walk_speed==960,'Sprint starts normally')
    key('RightMouseButton',True)
-  elif phase==9:
-   check(p.get_editor_property('bAiming') and move.max_walk_speed==300,'Re-enter ADS after sprint')
+  elif phase==8:
+   check(p.get_editor_property('bAiming') and p.get_editor_property('ADS') and not p.get_editor_property('bSprinting'),'RMB cancels active sprint')
+   check(move.max_walk_speed==300 and cam.field_of_view<75,'Sprint switches to ADS speed and zoom')
    p.toggle_perspective()
-  elif phase==10:
+  elif phase==9:
    check(not arms.get_editor_property('hidden_in_game') and cam.field_of_view<75,'First person retains ADS')
    key('RightMouseButton',False)
+  elif phase==10:
+   check(move.max_walk_speed==600 and cam.field_of_view>89,'Canceled sprint stays off: speed='+str(move.max_walk_speed)+', FOV='+str(cam.field_of_view)+', aiming='+str(p.get_editor_property('bAiming'))+', sprinting='+str(p.get_editor_property('bSprinting')))
+   key('LeftShift',False)
   elif phase==11:
-   check(move.max_walk_speed==600 and cam.field_of_view>89,'ADS release restores speed and FOV')
+   key('LeftShift',True);key('RightMouseButton',True)
+  elif phase==12:
+   check(p.get_editor_property('bAiming') and not p.get_editor_property('bSprinting') and move.max_walk_speed==300,'Simultaneous inputs prioritize ADS')
+   key('LeftShift',False);key('RightMouseButton',False)
+  elif phase==13:
+   check(move.max_walk_speed==600 and cam.field_of_view>89,'Releasing both restores normal movement')
    finish();return
   s['phase']+=1;s['t']=time.perf_counter()
  except:finish(traceback.format_exc())

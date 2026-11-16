@@ -1,5 +1,8 @@
 #include "RifleViewCharacter.h"
 #include "RifleBodyAnimInstance.h"
+#include "RifleHUD.h"
+#include "Camera/CameraShakeBase.h"
+#include "GameFramework/PlayerController.h"
 #include "Camera/CameraComponent.h"
 #include "Components/TimelineComponent.h"
 #include "EnhancedInputComponent.h"
@@ -19,6 +22,8 @@ ARifleViewCharacter::ARifleViewCharacter()
     static ConstructorHelpers::FObjectFinder<UInputAction> SprintInput(TEXT("/Game/Assets/Weapons/Rifle/Demo/Input/Actions/IA_Sprint"));
     AimAction = AimInput.Object;
     SprintAction = SprintInput.Object;
+    static ConstructorHelpers::FClassFinder<UCameraShakeBase> SprintShakeAsset(TEXT("/Game/Assets/Weapons/Rifle/Misc/CS_Sprint"));
+    SprintShake = SprintShakeAsset.Class;
     ThirdPersonBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("ThirdPersonBoom"));
     ThirdPersonBoom->SetupAttachment(GetCapsuleComponent());
     ThirdPersonBoom->SetRelativeLocation(FVector(0, 0, 55));
@@ -111,6 +116,8 @@ void ARifleViewCharacter::Tick(float DeltaSeconds)
 void ARifleViewCharacter::PawnClientRestart()
 {
     Super::PawnClientRestart();
+    if (auto* Player = Cast<APlayerController>(Controller))
+        if (!Cast<ARifleHUD>(Player->GetHUD())) Player->ClientSetHUD(ARifleHUD::StaticClass());
     auto* Input = Cast<UEnhancedInputComponent>(InputComponent);
     if (!Input) return;
     // Replace the pack's separate ADS/speed handlers after Blueprint input delegates are installed.
@@ -118,12 +125,13 @@ void ARifleViewCharacter::PawnClientRestart()
     for (int32 I = Bindings.Num() - 1; I >= 0; --I)
     {
         const auto* Action = Bindings[I]->GetAction();
-        if (Action == AimAction || (Action == SprintAction && Bindings[I]->GetTriggerEvent() != ETriggerEvent::Triggered))
+        if (Action == AimAction || Action == SprintAction)
             Input->RemoveBindingByHandle(Bindings[I]->GetHandle());
     }
     Input->BindAction(AimAction, ETriggerEvent::Started, this, &ARifleViewCharacter::StartAim);
     Input->BindAction(AimAction, ETriggerEvent::Completed, this, &ARifleViewCharacter::StopAim);
     Input->BindAction(AimAction, ETriggerEvent::Canceled, this, &ARifleViewCharacter::StopAim);
+    Input->BindAction(SprintAction, ETriggerEvent::Triggered, this, &ARifleViewCharacter::UpdateSprintShake);
     Input->BindAction(SprintAction, ETriggerEvent::Started, this, &ARifleViewCharacter::StartSprint);
     Input->BindAction(SprintAction, ETriggerEvent::Completed, this, &ARifleViewCharacter::StopSprint);
     Input->BindAction(SprintAction, ETriggerEvent::Canceled, this, &ARifleViewCharacter::StopSprint);
@@ -131,8 +139,10 @@ void ARifleViewCharacter::PawnClientRestart()
 
 void ARifleViewCharacter::StartAim()
 {
-    if (bSprinting) return;
+    bSprintCanceled |= bSprinting;
+    bSprinting = false;
     bAiming = true;
+    if (auto* Player = Cast<APlayerController>(Controller)) Player->ClientStopCameraShake(SprintShake, true);
     UpdateAimMovement();
     if (AimTimeline) AimTimeline->Play();
 }
@@ -146,12 +156,15 @@ void ARifleViewCharacter::StopAim()
 
 void ARifleViewCharacter::StartSprint()
 {
+    if (bAiming) bSprintCanceled = true;
+    if (bAiming || bSprintCanceled) return;
     bSprinting = true;
-    StopAim();
+    UpdateAimMovement();
 }
 
 void ARifleViewCharacter::StopSprint()
 {
+    bSprintCanceled = false;
     bSprinting = false;
     UpdateAimMovement();
 }
@@ -162,4 +175,11 @@ void ARifleViewCharacter::UpdateAimMovement()
     // The supplied arm AnimBP and sensitivity graph still read this Blueprint property.
     if (auto* ADS = FindFProperty<FBoolProperty>(GetClass(), TEXT("ADS")))
         ADS->SetPropertyValue_InContainer(this, bAiming);
+}
+
+void ARifleViewCharacter::UpdateSprintShake()
+{
+    if (!bSprinting) return;
+    if (auto* Player = Cast<APlayerController>(Controller))
+        Player->ClientStartCameraShake(SprintShake);
 }
