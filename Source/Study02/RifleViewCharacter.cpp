@@ -1,6 +1,18 @@
 #include "RifleViewCharacter.h"
 #include "RifleBodyAnimInstance.h"
 #include "RifleHUD.h"
+#include "RifleKillFeed.h"
+#include "GameFramework/PlayerState.h"
+#include "RifleImpactLibrary.h"
+#include "Animation/AnimMontage.h"
+#include "EnhancedInputSubsystems.h"
+#include "InputMappingContext.h"
+#include "Engine/LocalPlayer.h"
+#include "GameFramework/GameModeBase.h"
+#include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInterface.h"
+#include "Net/UnrealNetwork.h"
+#include "TimerManager.h"
 #include "Camera/CameraShakeBase.h"
 #include "GameFramework/PlayerController.h"
 #include "Camera/CameraComponent.h"
@@ -18,6 +30,30 @@
 ARifleViewCharacter::ARifleViewCharacter()
 {
     PrimaryActorTick.bCanEverTick = true;
+    bReplicates = true;
+    SetReplicateMovement(true);
+    static ConstructorHelpers::FObjectFinder<UInputAction> ShootInput(TEXT("/Game/Assets/Weapons/Rifle/Demo/Input/Actions/IA_Shoot"));
+    static ConstructorHelpers::FObjectFinder<UInputAction> ReloadInput(TEXT("/Game/Assets/Weapons/Rifle/Demo/Input/Actions/IA_Reload"));
+    static ConstructorHelpers::FObjectFinder<UInputMappingContext> Mapping(TEXT("/Game/Assets/Weapons/Rifle/Demo/Input/IMC_Default"));
+    ShootAction = ShootInput.Object;
+    ReloadAction = ReloadInput.Object;
+    RifleMapping = Mapping.Object;
+    const TCHAR* MontagePaths[] = {
+        TEXT("AM_Rifle_Fire_Montage"), TEXT("AM_Rifle_ADS_Fire_Montage"),
+        TEXT("AM_Rifle_Reload_Montage"), TEXT("AM_Rifle_Reload_Empty_Montage"),
+        TEXT("Weapons/AM_Weapon_Rifle_Fire_Montage"), TEXT("Weapons/AM_Weapon_Rifle_Reload_Montage"),
+        TEXT("Weapons/AM_Weapon_Rifle_Reload_Empty_Montage")};
+    for (const TCHAR* Path : MontagePaths)
+    {
+        ConstructorHelpers::FObjectFinder<UAnimMontage> Montage(*(FString(TEXT("/Game/Assets/Weapons/Rifle/Animations/")) + Path));
+        CombatMontages.Add(Montage.Object);
+    }
+    static ConstructorHelpers::FClassFinder<UCameraShakeBase> ShootingShake(TEXT("/Game/Assets/Weapons/Rifle/Misc/CS_Shooting"));
+    ShootShake = ShootingShake.Class;
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Metal(TEXT("/Game/Game/Weapons/Impacts/M_Impact_Metal"));
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Wood(TEXT("/Game/Game/Weapons/Impacts/M_Impact_Wood"));
+    MetalImpact = Metal.Object;
+    WoodImpact = Wood.Object;
     static ConstructorHelpers::FObjectFinder<UInputAction> AimInput(TEXT("/Game/Assets/Weapons/Rifle/Demo/Input/Actions/IA_ADS"));
     static ConstructorHelpers::FObjectFinder<UInputAction> SprintInput(TEXT("/Game/Assets/Weapons/Rifle/Demo/Input/Actions/IA_Sprint"));
     AimAction = AimInput.Object;
@@ -42,6 +78,8 @@ ARifleViewCharacter::ARifleViewCharacter()
 void ARifleViewCharacter::BeginPlay()
 {
     Super::BeginPlay();
+    if (HasAuthority()) Health = MaxHealth;
+    GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
     // The screen HUD replaces the pack's floating ammo counter.
     TArray<USceneComponent*> SceneComponents;
     GetComponents(SceneComponents);
@@ -77,6 +115,8 @@ void ARifleViewCharacter::BeginPlay()
     for (UTimelineComponent* Timeline : Timelines)
         if (Timeline->GetFName() == TEXT("Timeline")) AimTimeline = Timeline;
     ApplyPerspective();
+    OnRep_Magazine();
+    OnRep_Health();
 }
 
 void ARifleViewCharacter::SetupPlayerInputComponent(UInputComponent* Input)
@@ -122,7 +162,14 @@ void ARifleViewCharacter::PawnClientRestart()
 {
     Super::PawnClientRestart();
     if (auto* Player = Cast<APlayerController>(Controller))
+    {
         if (!Cast<ARifleHUD>(Player->GetHUD())) Player->ClientSetHUD(ARifleHUD::StaticClass());
+        if (auto* LocalPlayer = Player->GetLocalPlayer())
+            if (auto* Subsystem = LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
+                Subsystem->AddMappingContext(RifleMapping, 0);
+    }
+    ApplyPerspective();
+    OnRep_Health();
     auto* Input = Cast<UEnhancedInputComponent>(InputComponent);
     if (!Input) return;
     // Replace the pack's separate ADS/speed handlers after Blueprint input delegates are installed.
@@ -130,7 +177,7 @@ void ARifleViewCharacter::PawnClientRestart()
     for (int32 I = Bindings.Num() - 1; I >= 0; --I)
     {
         const auto* Action = Bindings[I]->GetAction();
-        if (Action == AimAction || Action == SprintAction)
+        if (Action == AimAction || Action == SprintAction || Action == ShootAction || Action == ReloadAction)
             Input->RemoveBindingByHandle(Bindings[I]->GetHandle());
     }
     Input->BindAction(AimAction, ETriggerEvent::Started, this, &ARifleViewCharacter::StartAim);
@@ -140,10 +187,14 @@ void ARifleViewCharacter::PawnClientRestart()
     Input->BindAction(SprintAction, ETriggerEvent::Started, this, &ARifleViewCharacter::StartSprint);
     Input->BindAction(SprintAction, ETriggerEvent::Completed, this, &ARifleViewCharacter::StopSprint);
     Input->BindAction(SprintAction, ETriggerEvent::Canceled, this, &ARifleViewCharacter::StopSprint);
+    Input->BindAction(ShootAction, ETriggerEvent::Started, this, &ARifleViewCharacter::Fire);
+    Input->BindAction(ShootAction, ETriggerEvent::Triggered, this, &ARifleViewCharacter::Fire);
+    Input->BindAction(ReloadAction, ETriggerEvent::Started, this, &ARifleViewCharacter::Reload);
 }
 
 void ARifleViewCharacter::StartAim()
 {
+    if (Health <= 0) return;
     bSprintCanceled |= bSprinting;
     bSprinting = false;
     bAiming = true;
@@ -161,6 +212,7 @@ void ARifleViewCharacter::StopAim()
 
 void ARifleViewCharacter::StartSprint()
 {
+    if (Health <= 0) return;
     if (bAiming) bSprintCanceled = true;
     if (bAiming || bSprintCanceled) return;
     bSprinting = true;
@@ -176,6 +228,7 @@ void ARifleViewCharacter::StopSprint()
 
 void ARifleViewCharacter::UpdateAimMovement()
 {
+    if (IsLocallyControlled() && !HasAuthority()) ServerSetStance(bAiming, bSprinting);
     GetCharacterMovement()->MaxWalkSpeed = bSprinting ? 960.f : (bAiming ? 300.f : 600.f);
     // The supplied arm AnimBP and sensitivity graph still read this Blueprint property.
     if (auto* ADS = FindFProperty<FBoolProperty>(GetClass(), TEXT("ADS")))
@@ -187,4 +240,177 @@ void ARifleViewCharacter::UpdateSprintShake()
     if (!bSprinting) return;
     if (auto* Player = Cast<APlayerController>(Controller))
         Player->ClientStartCameraShake(SprintShake);
+}
+
+void ARifleViewCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(ARifleViewCharacter, Health);
+    DOREPLIFETIME(ARifleViewCharacter, MagazineAmmo);
+    DOREPLIFETIME(ARifleViewCharacter, bReloading);
+    DOREPLIFETIME_CONDITION(ARifleViewCharacter, bAiming, COND_SkipOwner);
+    DOREPLIFETIME_CONDITION(ARifleViewCharacter, bSprinting, COND_SkipOwner);
+}
+
+void ARifleViewCharacter::ServerSetStance_Implementation(bool Aiming, bool Sprinting)
+{
+    if (!HasAuthority() || Health <= 0) return;
+    bAiming = Aiming;
+    bSprinting = Sprinting && !Aiming;
+    OnRep_Stance();
+}
+
+void ARifleViewCharacter::OnRep_Stance()
+{
+    UpdateAimMovement();
+}
+
+void ARifleViewCharacter::Fire()
+{
+    if (!IsLocallyControlled() || Health <= 0 || bReloading || bSprinting || MagazineAmmo <= 0) return;
+    FRotator Aim = GetControlRotation();
+    if (bThirdPerson && ViewCamera)
+    {
+        const FVector CameraStart = ViewCamera->GetComponentLocation();
+        const FVector CameraEnd = CameraStart + ViewCamera->GetForwardVector() * 20000.f;
+        FHitResult Hit;
+        FCollisionQueryParams Query(SCENE_QUERY_STAT(RifleAim), true, this);
+        const bool bHit = GetWorld()->LineTraceSingleByChannel(Hit, CameraStart, CameraEnd, ECC_Visibility, Query);
+        const FVector Origin = GetActorTransform().TransformPosition(FirstPersonCameraTransform.GetLocation());
+        Aim = ((bHit ? Hit.ImpactPoint : CameraEnd) - Origin).Rotation();
+    }
+    ServerFire(Aim);
+}
+
+void ARifleViewCharacter::ServerFire_Implementation(FRotator Aim)
+{
+    const double Now = GetWorld()->GetTimeSeconds();
+    if (!HasAuthority() || !Controller || Health <= 0 || bReloading || bSprinting || MagazineAmmo <= 0 || Aim.ContainsNaN()) return;
+    // Allow packet jitter without letting a client exceed the sustained 0.12-second fire interval.
+    if (Now + .025 < NextShotTime) return;
+    NextShotTime = FMath::Max(Now, NextShotTime) + .12;
+    --MagazineAmmo;
+    OnRep_Magazine();
+    ForceNetUpdate();
+
+    // Never trust a client-supplied origin, target or damage amount. Walls block this same trace.
+    const FVector Start = GetActorTransform().TransformPosition(FirstPersonCameraTransform.GetLocation());
+    const FVector Direction = Aim.Vector();
+    FHitResult Hit;
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(RifleDamage), true, this);
+    if (GetWorld()->LineTraceSingleByChannel(Hit, Start, Start + Direction * 20000.f, ECC_Visibility, Query))
+        UGameplayStatics::ApplyPointDamage(Hit.GetActor(), 25.f, Direction, Hit, Controller, this, UDamageType::StaticClass());
+    MulticastFire(bAiming);
+}
+
+void ARifleViewCharacter::MulticastFire_Implementation(bool Aimed)
+{
+    if (Health <= 0 || GetNetMode() == NM_DedicatedServer) return;
+    if (FirstPersonHands && FirstPersonHands->GetAnimInstance())
+        FirstPersonHands->GetAnimInstance()->Montage_Play(CombatMontages[Aimed ? 1 : 0]);
+    if (FirstPersonWeapon && FirstPersonWeapon->GetAnimInstance())
+        FirstPersonWeapon->GetAnimInstance()->Montage_Play(CombatMontages[4]);
+    if (!IsLocallyControlled()) return;
+    URifleImpactLibrary::SpawnRifleImpact(this, MetalImpact, WoodImpact);
+    if (auto* Player = Cast<APlayerController>(Controller)) Player->ClientStartCameraShake(ShootShake);
+    AddControllerPitchInput(-.22f);
+    AddControllerYawInput(FMath::FRandRange(-.1f, .1f));
+}
+
+void ARifleViewCharacter::Reload()
+{
+    if (IsLocallyControlled() && Health > 0 && !bReloading && MagazineAmmo < 30) ServerReload();
+}
+
+void ARifleViewCharacter::ServerReload_Implementation()
+{
+    if (!HasAuthority() || !Controller || Health <= 0 || bReloading || MagazineAmmo >= 30) return;
+    bReloading = true;
+    const bool Empty = MagazineAmmo == 0;
+    const UAnimMontage* Montage = CombatMontages[Empty ? 3 : 2];
+    const float Duration = Montage ? Montage->GetPlayLength() / FMath::Max(Montage->RateScale, .01f) : 3.f;
+    GetWorldTimerManager().SetTimer(ReloadTimer, this, &ARifleViewCharacter::FinishReload, Duration, false);
+    MulticastReload(Empty);
+    ForceNetUpdate();
+}
+
+void ARifleViewCharacter::MulticastReload_Implementation(bool Empty)
+{
+    if (Health <= 0 || GetNetMode() == NM_DedicatedServer) return;
+    if (FirstPersonHands && FirstPersonHands->GetAnimInstance())
+        FirstPersonHands->GetAnimInstance()->Montage_Play(CombatMontages[Empty ? 3 : 2]);
+    if (FirstPersonWeapon && FirstPersonWeapon->GetAnimInstance())
+        FirstPersonWeapon->GetAnimInstance()->Montage_Play(CombatMontages[Empty ? 6 : 5]);
+}
+
+void ARifleViewCharacter::FinishReload()
+{
+    if (Health <= 0) return;
+    MagazineAmmo = 30;
+    bReloading = false;
+    OnRep_Magazine();
+    ForceNetUpdate();
+}
+
+void ARifleViewCharacter::OnRep_Magazine()
+{
+    // Keep the supplied animation Blueprint's legacy variables in sync; it no longer owns ammunition.
+    if (auto* Ammo = FindFProperty<FIntProperty>(GetClass(), TEXT("Ammo")))
+        Ammo->SetPropertyValue_InContainer(this, MagazineAmmo);
+    if (auto* Empty = FindFProperty<FBoolProperty>(GetClass(), TEXT("Empty")))
+        Empty->SetPropertyValue_InContainer(this, MagazineAmmo == 0);
+}
+
+float ARifleViewCharacter::TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser)
+{
+    if (!HasAuthority() || Health <= 0 || !FMath::IsFinite(DamageAmount) || DamageAmount <= 0) return 0;
+    const float Applied = FMath::Clamp(Super::TakeDamage(DamageAmount, DamageEvent, EventInstigator, DamageCauser), 0.f, Health);
+    Health -= Applied;
+    OnRep_Health();
+    ForceNetUpdate();
+    if (Health <= 0)
+    {
+        ARifleKillFeed::RecordKill(GetWorld(), EventInstigator ? EventInstigator->PlayerState.Get() : nullptr, GetPlayerState());
+        GetWorldTimerManager().ClearTimer(ReloadTimer);
+        bReloading = false;
+        GetWorldTimerManager().SetTimer(RespawnTimer, this, &ARifleViewCharacter::Respawn, 3.f, false);
+    }
+    return Applied;
+}
+
+void ARifleViewCharacter::OnRep_Health()
+{
+    if (Health > 0) return;
+    bAiming = bSprinting = false;
+    SetActorEnableCollision(false);
+    SetActorHiddenInGame(true);
+    GetCharacterMovement()->StopMovementImmediately();
+    GetCharacterMovement()->DisableMovement();
+    if (AimTimeline) AimTimeline->Stop();
+    for (USkeletalMeshComponent* Part : {FirstPersonHands.Get(), FirstPersonWeapon.Get(), GetMesh()})
+        if (Part && Part->GetAnimInstance()) Part->GetAnimInstance()->StopAllMontages(.1f);
+    if (IsLocallyControlled())
+        if (auto* Player = Cast<APlayerController>(Controller))
+        {
+            DisableInput(Player);
+            Player->ClientStopCameraShake(SprintShake, true);
+            Player->ClientStopCameraShake(ShootShake, true);
+        }
+}
+
+void ARifleViewCharacter::Respawn()
+{
+    AController* Player = Controller;
+    AGameModeBase* Mode = GetWorld()->GetAuthGameMode();
+    if (!Player || !Mode) { Destroy(); return; }
+    Player->UnPossess();
+    Mode->RestartPlayer(Player);
+    if (!Player->GetPawn())
+    {
+        // Keep the controller attached so a blocked spawn can be retried instead of losing the player.
+        Player->Possess(this);
+        GetWorldTimerManager().SetTimer(RespawnTimer, this, &ARifleViewCharacter::Respawn, 1.f, false);
+        return;
+    }
+    Destroy();
 }

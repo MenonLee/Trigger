@@ -1,5 +1,8 @@
 #include "RifleHUD.h"
 #include "RifleViewCharacter.h"
+#include "RifleKillFeed.h"
+#include "GameFramework/GameStateBase.h"
+#include "GameFramework/PlayerState.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
@@ -27,8 +30,8 @@ void ARifleHUD::DrawHUD()
     const float Scale = FMath::Min(Canvas->ClipX / 1920.f, Canvas->ClipY / 1080.f);
     const float W = Canvas->ClipX / Scale;
     const float H = Canvas->ClipY / Scale;
-    const FLinearColor White(.82f, .79f, .71f, .95f);
-    const FLinearColor Amber(.76f, .56f, .31f, .95f);
+    const FLinearColor White(.92f, .87f, .75f, .98f);
+    const FLinearColor Amber(.95f, .57f, .12f, .98f);
     auto Rect = [&](float PX, float PY, float Width, float Height, FLinearColor Color)
     {
         DrawRect(Color, PX * Scale, PY * Scale, Width * Scale, Height * Scale);
@@ -36,26 +39,38 @@ void ARifleHUD::DrawHUD()
     auto Text = [&](const FString& Value, float PX, float PY, float Size, FLinearColor Color, bool Center = false, bool Right = false)
     {
         FSlateFontInfo Font = GEngine->GetMediumFont()->GetLegacySlateFontInfo();
-        Font.TypefaceFontName = TEXT("Light");
+        Font.TypefaceFontName = Size >= 1.5f ? TEXT("Medium") : TEXT("Regular");
         // Rasterize glyphs at the final size instead of magnifying the small font atlas.
         Font.Size = FMath::Max(1, FMath::RoundToInt(Font.Size * Size * 2.f * Scale));
         FCanvasTextItem Item(FVector2D(FMath::RoundToFloat(PX * Scale), FMath::RoundToFloat(PY * Scale)),
             FText::FromString(Value), Font, Color);
+        const float Width = FMath::RoundToFloat(FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Value, Font).X);
         Item.bCentreX = Center;
-        if (Right) Item.Position.X -= FMath::RoundToFloat(FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Value, Font).X);
+        if (Right) Item.Position.X -= Width;
         Item.EnableShadow(FLinearColor(0, 0, 0, .55f), FVector2D(1, 1));
         Canvas->DrawItem(Item);
+        return Width / Scale;
     };
     auto Icon = [&](float PX, float PY, float Width)
     {
         if (RifleIcon) DrawMaterialSimple(RifleIcon, PX * Scale, PY * Scale, Width * Scale, Width / 3.f * Scale);
     };
 
-    // shortcut: layout preview values; replace with replicated match/health data when those systems exist.
-    Text(TEXT("07:42"), W * .5f, 28, 1.9f, White, true);
-    Text(TEXT("2nd   /   12 KILLS"), W * .5f, 84, .95f, White, true);
+    const APlayerState* Player = PlayerOwner->PlayerState;
+    const AGameStateBase* Match = GetWorld()->GetGameState();
+    const int32 Kills = Player ? FMath::RoundToInt(Player->GetScore()) : 0;
+    int32 Rank = 1;
+    if (Player && Match)
+        for (const APlayerState* Other : Match->PlayerArray)
+            if (IsValid(Other) && !Other->IsOnlyASpectator() && Other->GetScore() > Player->GetScore()) ++Rank;
+    // shortcut: the timer remains a preview until match timing exists.
+    Text(TEXT("07:42"), W * .5f, 24, 2.1f, White, true);
+    float ScoreX = W * .5f - 112;
+    ScoreX += Text(FString::Printf(TEXT("#%d   /   "), Rank), ScoreX, 90, 1.f, White);
+    ScoreX += Text(FString::FromInt(Kills), ScoreX, 90, 1.f, Amber);
+    Text(TEXT("KILLS"), ScoreX + 8, 90, 1.f, White);
 
-    Rect(40, 32, 220, 220, FLinearColor(0, 0, 0, .12f));
+    Rect(40, 32, 220, 220, FLinearColor(0, 0, 0, .22f));
     for (float CornerX : {40.f, 248.f})
     {
         Rect(CornerX, 32, 12, 1, White);
@@ -69,26 +84,44 @@ void ARifleHUD::DrawHUD()
     DrawLine(150 * Scale, 133 * Scale, 144 * Scale, 148 * Scale, White, 2 * Scale);
     DrawLine(150 * Scale, 133 * Scale, 156 * Scale, 148 * Scale, White, 2 * Scale);
 
-    Text(TEXT("PLAYER_03"), W - 213, 40, .85f, White, false, true);
-    Text(TEXT("BOT_02"), W - 40, 40, .85f, White, false, true);
-    Icon(W - 200, 43, 60);
-    Text(TEXT("TRIGGER"), W - 213, 75, .85f, Amber, false, true);
-    Text(TEXT("PLAYER_05"), W - 40, 75, .85f, White, false, true);
-    Icon(W - 200, 78, 60);
+    auto KillRow = [&](const FString& Killer, const FString& Victim, float Top, FLinearColor KillerColor)
+    {
+        const float VictimWidth = Text(Victim, W - 40, Top, .85f, White, false, true);
+        const float IconLeft = W - 40 - VictimWidth - 16 - 60;
+        Icon(IconLeft, Top + 3, 60);
+        Text(Killer, IconLeft - 16, Top, .85f, KillerColor, false, true);
+    };
+    if (const ARifleKillFeed* Feed = ARifleKillFeed::Find(GetWorld()))
+    {
+        const float Now = Match ? Match->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+        float Top = 40;
+        for (const FRifleKillEntry& Entry : Feed->Entries)
+        {
+            if (Now - Entry.ServerTime >= ARifleKillFeed::DisplaySeconds) continue;
+            KillRow(Entry.KillerName, Entry.VictimName, Top, Player && Player->GetPlayerId() == Entry.KillerId ? Amber : White);
+            Top += 35;
+        }
+    }
 
-    Text(TEXT("TRIGGER"), 44, H - 126, .9f, White);
-    Text(TEXT("100"), 44, H - 96, 1.8f, White);
-    Text(TEXT("HP"), 124, H - 76, .75f, Amber);
-    Rect(44, H - 44, 240, 2, White);
+    Text(Player ? Player->GetPlayerName() : TEXT("PLAYER"), 60, H - 196, .95f, Amber);
+    const float HealthWidth = Text(FString::FromInt(FMath::CeilToInt(Character->Health)), 60, H - 159, 2.4f, White);
+    Text(TEXT("HP"), 60 + HealthWidth + 12, H - 132, .9f, White);
+    Rect(60, H - 86, 320, 6, FLinearColor(0, 0, 0, .35f));
+    Rect(60, H - 86, 320 * FMath::Clamp(Character->Health / FMath::Max(Character->MaxHealth, 1.f), 0.f, 1.f), 6, White);
 
-    const auto* AmmoProperty = FindFProperty<FIntProperty>(Character->GetClass(), TEXT("Ammo"));
-    const FString Ammo = AmmoProperty ? FString::FromInt(AmmoProperty->GetPropertyValue_InContainer(Character)) : TEXT("--");
-    Icon(W - 212, H - 218, 180);
-    Text(TEXT("AK-47"), W - 40, H - 133, .85f, White, false, true);
-    Text(Ammo, W - 112, H - 103, 1.8f, White, false, true);
-    Text(TEXT("/ --"), W - 40, H - 92, 1.1f, Amber, false, true);
-    Text(TEXT("AUTO"), W - 40, H - 53, .7f, White, false, true);
+    const FString Ammo = FString::FromInt(Character->MagazineAmmo);
+    const float WeaponX = W - 224;
+    Icon(WeaponX, H - 238, 180);
+    Text(TEXT("AK-47"), WeaponX, H - 180, .85f, White);
+    const float AmmoWidth = Text(Ammo, WeaponX, H - 149, 2.4f, White);
+    Text(TEXT("/ --"), WeaponX + AmmoWidth + 12, H - 128, 1.2f, White);
+    Text(Character->bReloading ? TEXT("RELOADING") : TEXT("AUTO"), WeaponX, H - 78, .85f, White);
 
+    if (Character->Health <= 0)
+    {
+        Text(TEXT("RESPAWNING..."), W * .5f, H * .5f + 45, 1.2f, Amber, true);
+        return;
+    }
     if (Character->bAiming) return;
     const FVector4 Bars[] = {
         FVector4(-13, 0, 7, 1), FVector4(6, 0, 7, 1),

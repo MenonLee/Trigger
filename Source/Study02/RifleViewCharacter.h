@@ -17,15 +17,45 @@ public:
     virtual void PawnClientRestart() override;
     virtual void Tick(float DeltaSeconds) override;
     virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+    virtual float TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
+
+    UFUNCTION(BlueprintCallable) void Fire();
+    UFUNCTION(BlueprintCallable) void Reload();
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat") float MaxHealth = 100.f;
+    UPROPERTY(ReplicatedUsing=OnRep_Health, BlueprintReadOnly, Category="Combat") float Health = 100.f;
+    UPROPERTY(ReplicatedUsing=OnRep_Magazine, BlueprintReadOnly, Category="Combat") int32 MagazineAmmo = 30;
+    UPROPERTY(Replicated, BlueprintReadOnly, Category="Combat") bool bReloading = false;
 
     UFUNCTION(BlueprintCallable) void TogglePerspective();
-    UPROPERTY(BlueprintReadOnly) bool bAiming = false;
-    UPROPERTY(BlueprintReadOnly) bool bSprinting = false;
+    UPROPERTY(ReplicatedUsing=OnRep_Stance, BlueprintReadOnly) bool bAiming = false;
+    UPROPERTY(ReplicatedUsing=OnRep_Stance, BlueprintReadOnly) bool bSprinting = false;
     UPROPERTY(BlueprintReadOnly) bool bThirdPerson = false;
     UPROPERTY(VisibleAnywhere) TObjectPtr<USpringArmComponent> ThirdPersonBoom;
     UPROPERTY(VisibleAnywhere) TObjectPtr<USkeletalMeshComponent> ThirdPersonWeapon;
     UPROPERTY(Transient) TObjectPtr<USkeletalMeshComponent> FirstPersonHands;
 private:
+    UFUNCTION(Server, Reliable) void ServerFire(FRotator Aim);
+    UFUNCTION(Server, Reliable) void ServerReload();
+    UFUNCTION(Server, Reliable) void ServerSetStance(bool Aiming, bool Sprinting);
+    UFUNCTION(NetMulticast, Unreliable) void MulticastFire(bool Aimed);
+    UFUNCTION(NetMulticast, Reliable) void MulticastReload(bool Empty);
+    UFUNCTION() void OnRep_Health();
+    UFUNCTION() void OnRep_Magazine();
+    UFUNCTION() void OnRep_Stance();
+    void FinishReload();
+    void Respawn();
+    FTimerHandle ReloadTimer;
+    FTimerHandle RespawnTimer;
+    double NextShotTime = 0;
+    UPROPERTY() TObjectPtr<class UInputAction> ShootAction;
+    UPROPERTY() TObjectPtr<class UInputAction> ReloadAction;
+    UPROPERTY() TObjectPtr<class UInputMappingContext> RifleMapping;
+    // Fire, aimed fire, reload, empty reload, weapon fire, weapon reload, weapon empty reload.
+    UPROPERTY() TArray<TObjectPtr<class UAnimMontage>> CombatMontages;
+    UPROPERTY() TSubclassOf<class UCameraShakeBase> ShootShake;
+    UPROPERTY() TObjectPtr<class UMaterialInterface> MetalImpact;
+    UPROPERTY() TObjectPtr<class UMaterialInterface> WoodImpact;
     UPROPERTY(Transient) TObjectPtr<UCameraComponent> ViewCamera;
     UPROPERTY(Transient) TObjectPtr<USkeletalMeshComponent> FirstPersonWeapon;
     UPROPERTY(Transient) TObjectPtr<USkeletalMeshComponent> FirstPersonGloves;
