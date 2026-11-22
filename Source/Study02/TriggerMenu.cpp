@@ -1,0 +1,294 @@
+#include "TriggerMenu.h"
+#include "TriggerMenuWidget.h"
+#include "RifleViewCharacter.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "Engine/GameInstance.h"
+#include "Engine/GameViewportClient.h"
+#include "GameFramework/GameUserSettings.h"
+#include "EngineUtils.h"
+#include "GameFramework/PlayerStart.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Net/UnrealNetwork.h"
+#include "Framework/Application/SlateApplication.h"
+#include "NavigationSystem.h"
+#include "UObject/ConstructorHelpers.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Components/InputComponent.h"
+
+void ATriggerPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(ATriggerPlayerState, Ready);
+    DOREPLIFETIME(ATriggerPlayerState, Host);
+}
+void ATriggerLobbyState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(ATriggerLobbyState, RoomName);
+    DOREPLIFETIME(ATriggerLobbyState, Bots);
+    DOREPLIFETIME(ATriggerLobbyState, Starting);
+}
+bool ATriggerLobbyState::CanStart() const
+{
+    if (Starting || PlayerArray.Num() + Bots < 2) return false;
+    for (const APlayerState* P : PlayerArray)
+        if (const auto* State = Cast<ATriggerPlayerState>(P); !State || (!State->Host && !State->Ready)) return false;
+    return true;
+}
+ATriggerMenuMode::ATriggerMenuMode()
+{
+    PlayerControllerClass = ATriggerMenuController::StaticClass();
+    PlayerStateClass = ATriggerPlayerState::StaticClass();
+    GameStateClass = ATriggerLobbyState::StaticClass();
+    DefaultPawnClass = nullptr;
+    HUDClass = nullptr;
+}
+void ATriggerMenuMode::BeginPlay()
+{
+    Super::BeginPlay();
+    GetGameState<ATriggerLobbyState>()->RoomName = GetGameInstance()->GetSubsystem<UTriggerSessions>()->RoomName;
+}
+void ATriggerMenuMode::PostLogin(APlayerController* Player)
+{
+    Super::PostLogin(Player);
+    if (auto* P = Player->GetPlayerState<ATriggerPlayerState>())
+    {
+        P->Host = Player->IsLocalController();
+        P->Ready = P->Host;
+    }
+}
+void ATriggerMenuMode::Logout(AController* Player)
+{
+    Super::Logout(Player);
+    auto* State=GetGameState<ATriggerLobbyState>();
+    GetGameInstance()->GetSubsystem<UTriggerSessions>()->Advertise(State->Bots, State->Starting);
+}
+void ATriggerMenuMode::PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& Id, FString& Error)
+{
+    Super::PreLogin(Options, Address, Id, Error);
+    auto* State = GetGameState<ATriggerLobbyState>();
+    if (State && (State->Starting || GetNumPlayers() + State->Bots >= 6)) Error = TEXT("Room full or starting");
+}
+bool ATriggerMenuController::IsRoom() const { return GetNetMode() != NM_Standalone; }
+void ATriggerMenuController::BeginPlay()
+{
+    Super::BeginPlay();
+    if (!IsLocalController()) return;
+    bAutoManageActiveCameraTarget = false;
+    bShowMouseCursor = true;
+    auto* Session = GetGameInstance()->GetSubsystem<UTriggerSessions>();
+    Session->Busy = false;
+    if (IsRoom()) Session->Status.Empty();
+    ServerName(Session->Nickname);
+    OldFrameLimit = GEngine->GetGameUserSettings()->GetFrameRateLimit();
+    GEngine->GetGameUserSettings()->SetFrameRateLimit(60);
+    GEngine->GetGameUserSettings()->ApplyNonResolutionSettings();
+    MenuCamera = GetWorld()->SpawnActor<ACameraActor>();
+    MenuCamera->GetCameraComponent()->SetFieldOfView(65);
+    MenuCamera->GetCameraComponent()->SetConstraintAspectRatio(false);
+    SetViewTarget(MenuCamera);
+    FVector PreviewPosition(8618,4458,346);
+    FRotator PreviewRotation(0,0,0);
+    for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+        if (It->ActorHasTag(TEXT("MenuPreview"))) { PreviewPosition=It->GetActorLocation(); PreviewRotation=It->GetActorRotation(); break; }
+    auto* PawnClass = LoadClass<ARifleViewCharacter>(nullptr, TEXT("/Game/Assets/Weapons/Rifle/Blueprints/BP_DemoCharacter.BP_DemoCharacter_C"));
+    FActorSpawnParameters Spawn;
+    Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    Preview = GetWorld()->SpawnActor<ARifleViewCharacter>(PawnClass, PreviewPosition, PreviewRotation, Spawn);
+    if (Preview)
+    {
+        Preview->SetReplicates(false);
+        Preview->SetActorEnableCollision(false);
+        Preview->GetCharacterMovement()->DisableMovement();
+        Preview->GetMesh()->SetOwnerNoSee(false);
+    }
+    SAssignNew(Menu, STriggerMenu, this);
+    GetWorld()->GetGameViewport()->AddViewportWidgetContent(Menu.ToSharedRef(), 100);
+    FInputModeUIOnly Input;
+    Input.SetWidgetToFocus(Menu);
+    Input.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+    SetInputMode(Input);
+    ShowPage(IsRoom() ? 2 : Session->ReturnToBrowser ? 1 : 0);
+    Session->ReturnToBrowser = false;
+}
+void ATriggerMenuController::EndPlay(const EEndPlayReason::Type Reason)
+{
+    if (Menu && GetWorld()->GetGameViewport()) GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(Menu.ToSharedRef());
+    Menu.Reset();
+    if (IsLocalController())
+    {
+        GEngine->GetGameUserSettings()->SetFrameRateLimit(OldFrameLimit);
+        GEngine->GetGameUserSettings()->ApplyNonResolutionSettings();
+        SetInputMode(FInputModeGameOnly());
+        bShowMouseCursor = false;
+    }
+    Super::EndPlay(Reason);
+}
+void ATriggerMenuController::ShowPage(int32 NewPage)
+{
+    Page = NewPage;
+    const FName Tag = Page == 0 ? TEXT("MenuOverview") : Page == 2 ? TEXT("MenuLobby") : TEXT("MenuBrowser");
+    for (TActorIterator<ACameraActor> It(GetWorld()); It; ++It)
+        if (It->ActorHasTag(Tag)) { CameraBase=It->GetActorTransform(); MenuCamera->GetCameraComponent()->SetFieldOfView(It->GetCameraComponent()->FieldOfView); break; }
+    if (Preview) Preview->SetActorHiddenInGame(Page != 2);
+    for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+    {
+        if (It->ActorHasTag(TEXT("MenuBrowserSet"))) It->SetActorHiddenInGame(Page==0 || Page==2);
+        if (It->ActorHasTag(TEXT("MenuLobbySet"))) It->SetActorHiddenInGame(Page!=2);
+    }
+    if (PlayerCameraManager) PlayerCameraManager->StartCameraFade(.8f,0,.35f,FLinearColor::Black,false,false);
+    Rebuild();
+}
+void ATriggerMenuController::Tick(float Dt)
+{
+    Super::Tick(Dt);
+    if (!IsLocalController() || !MenuCamera) return;
+    Elapsed += Dt;
+    auto Rotation = CameraBase.Rotator();
+    if (Page == 0) Rotation.Yaw += FMath::Sin(Elapsed * .075f) * 2.f;
+    MenuCamera->SetActorLocationAndRotation(CameraBase.GetLocation(), Rotation);
+    if (Menu) Menu->Refresh();
+}
+void ATriggerMenuController::Rebuild() { if (Menu) Menu->Build(); }
+void ATriggerMenuController::ServerName_Implementation(const FString& Name)
+{
+    if (PlayerState) PlayerState->SetPlayerName(UTriggerSessions::CleanName(Name,TEXT("PLAYER")));
+}
+void ATriggerMenuController::ServerReady_Implementation()
+{
+    auto* State = GetWorld()->GetGameState<ATriggerLobbyState>();
+    if (auto* P = GetPlayerState<ATriggerPlayerState>(); State && !State->Starting && P && !P->Host) { P->Ready = !P->Ready; P->ForceNetUpdate(); }
+}
+void ATriggerMenuController::ServerBots_Implementation(int32 Delta)
+{
+    auto* State = GetWorld()->GetGameState<ATriggerLobbyState>();
+    auto* P = GetPlayerState<ATriggerPlayerState>();
+    if (!State || !P || !P->Host || State->Starting || FMath::Abs(Delta) != 1) return;
+    State->Bots = FMath::Clamp(State->Bots + Delta, 0, 6 - State->PlayerArray.Num());
+    State->ForceNetUpdate();
+    GetGameInstance()->GetSubsystem<UTriggerSessions>()->Advertise(State->Bots, false);
+}
+void ATriggerMenuController::ServerStart_Implementation()
+{
+    auto* State = GetWorld()->GetGameState<ATriggerLobbyState>();
+    auto* P = GetPlayerState<ATriggerPlayerState>();
+    if (!State || !P || !P->Host || !State->CanStart()) return;
+    State->Starting = true;
+    GetGameInstance()->GetSubsystem<UTriggerSessions>()->Advertise(State->Bots, true);
+    GetWorld()->ServerTravel(FString::Printf(TEXT("/Game/Game/Maps/PostApo_Rifle_Test?game=/Script/Study02.TriggerCombatMode?Bots=%d"), State->Bots));
+}
+void ATriggerMenuController::MenuAction(const FString& Action)
+{
+    auto* S = GetGameInstance()->GetSubsystem<UTriggerSessions>();
+    if (Action == TEXT("browse")) { ShowPage(1); S->Search(); }
+    else if (Action == TEXT("host")) S->Host(S->RoomName);
+    else if (Action == TEXT("ready")) ServerReady();
+    else if (Action == TEXT("bot")) ServerBots(1);
+    else if (Action == TEXT("start")) ServerStart();
+    else if (Action == TEXT("leave")) S->Leave();
+    else if (Action == TEXT("join")) S->Join(0);
+}
+ATriggerCombatMode::ATriggerCombatMode()
+{
+    static ConstructorHelpers::FClassFinder<APawn> Pawn(TEXT("/Game/Assets/Weapons/Rifle/Blueprints/BP_DemoCharacter"));
+    DefaultPawnClass = Pawn.Class;
+    PlayerControllerClass = ATriggerCombatController::StaticClass();
+}
+void ATriggerCombatMode::PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& Id, FString& Error)
+{
+    Super::PreLogin(Options,Address,Id,Error);
+    const int32 Bots=FMath::Clamp(UGameplayStatics::GetIntOption(OptionsString,TEXT("Bots"),0),0,5);
+    if (GetNumPlayers()+Bots>=6) Error=TEXT("Room full");
+}
+void ATriggerCombatController::BeginPlay()
+{
+    Super::BeginPlay();
+    if (IsLocalController())
+    {
+        SetInputMode(FInputModeGameOnly());
+        bShowMouseCursor=false;
+        ServerNickname(GetGameInstance()->GetSubsystem<UTriggerSessions>()->Nickname);
+    }
+}
+void ATriggerCombatController::ServerNickname_Implementation(const FString& Name)
+{
+    if (PlayerState) PlayerState->SetPlayerName(UTriggerSessions::CleanName(Name,TEXT("PLAYER")));
+}
+void ATriggerCombatController::SetupInputComponent()
+{
+    Super::SetupInputComponent();
+    InputComponent->BindKey(EKeys::Escape,IE_Pressed,this,&ATriggerCombatController::ToggleMenu);
+}
+void ATriggerCombatController::ToggleMenu()
+{
+    if (ExitMenu)
+    {
+        GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(ExitMenu.ToSharedRef());
+        ExitMenu.Reset();
+        SetInputMode(FInputModeGameOnly());
+        bShowMouseCursor=false;
+        SetIgnoreMoveInput(false); SetIgnoreLookInput(false);
+        return;
+    }
+    TWeakObjectPtr<ATriggerCombatController> Weak(this);
+    ExitMenu=SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0,0,0,.65f))
+        .HAlign(HAlign_Center).VAlign(VAlign_Center).Padding(20)[SNew(SBox).WidthOverride(480)[SNew(SVerticalBox)
+        +SVerticalBox::Slot().AutoHeight().Padding(8)[SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular",18)).ColorAndOpacity(FLinearColor::White).Text(FText::FromString(TEXT("게임은 계속 진행됩니다.")))]
+        +SVerticalBox::Slot().AutoHeight().Padding(8)[SNew(SButton).ContentPadding(16).OnClicked_Lambda([Weak]{if(Weak.IsValid())Weak->ToggleMenu();return FReply::Handled();})[SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular",18)).Text(FText::FromString(TEXT("계속하기")))]]
+        +SVerticalBox::Slot().AutoHeight().Padding(8)[SNew(SButton).ContentPadding(16).OnClicked_Lambda([Weak]{if(Weak.IsValid())Weak->GetGameInstance()->GetSubsystem<UTriggerSessions>()->Leave();return FReply::Handled();})[SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular",16)).Text(FText::FromString(TEXT("방 나가기 · 방장이 나가면 게임 종료")))]]
+    ]];
+    GetWorld()->GetGameViewport()->AddViewportWidgetContent(ExitMenu.ToSharedRef(),100);
+    FInputModeUIOnly Input; Input.SetWidgetToFocus(ExitMenu); SetInputMode(Input); bShowMouseCursor=true;
+    SetIgnoreMoveInput(true); SetIgnoreLookInput(true);
+}
+void ATriggerCombatController::EndPlay(const EEndPlayReason::Type Reason)
+{
+    if (ExitMenu && GetWorld()->GetGameViewport()) GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(ExitMenu.ToSharedRef());
+    ExitMenu.Reset();
+    Super::EndPlay(Reason);
+}
+void ATriggerCombatMode::BeginPlay()
+{
+    Super::BeginPlay();
+    const int32 Bots = FMath::Clamp(UGameplayStatics::GetIntOption(OptionsString, TEXT("Bots"), 0),0,5);
+    for (int32 I=0; I<Bots; ++I)
+    {
+        auto* Bot = GetWorld()->SpawnActor<ATriggerBotController>();
+        if (Bot && Bot->PlayerState)
+        {
+            Bot->PlayerState->SetPlayerName(FString::Printf(TEXT("BOT_%02d"),I+1));
+            RestartPlayer(Bot);
+        }
+    }
+}
+ATriggerBotController::ATriggerBotController() { bWantsPlayerState=true; PrimaryActorTick.bCanEverTick=true; }
+void ATriggerBotController::Tick(float Dt)
+{
+    Super::Tick(Dt);
+    if (!HasAuthority() || GetWorld()->TimeSeconds < NextThink) return;
+    NextThink=GetWorld()->TimeSeconds+.3f;
+    auto* Self=Cast<ARifleViewCharacter>(GetPawn());
+    if (!Self || Self->Health <= 0) return;
+    ARifleViewCharacter* Target=nullptr;
+    float Distance=FMath::Square(5000.f);
+    for (TActorIterator<ARifleViewCharacter> It(GetWorld()); It; ++It)
+        if (*It != Self && It->Health > 0 && It->GetController() && FVector::DistSquared(Self->GetActorLocation(),It->GetActorLocation()) < Distance)
+        { Target=*It; Distance=FVector::DistSquared(Self->GetActorLocation(),It->GetActorLocation()); }
+    if (!Target) return;
+    SetFocus(Target);
+    if (LineOfSightTo(Target))
+    {
+        StopMovement();
+        Self->SetActorRotation(FRotator(0,GetControlRotation().Yaw,0));
+        if (Self->MagazineAmmo==0) Self->Reload();
+        else { SetControlRotation((Target->GetActorLocation()-(Self->GetActorLocation()+FVector(0,0,60))).Rotation()+FRotator(FMath::FRandRange(-1.5,1.5),FMath::FRandRange(-1.5,1.5),0)); Self->Fire(); }
+    }
+    else MoveToActor(Target,500);
+}

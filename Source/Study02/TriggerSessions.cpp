@@ -1,0 +1,190 @@
+#include "TriggerMenu.h"
+#include "OnlineSubsystem.h"
+#include "OnlineSubsystemUtils.h"
+#include "OnlineSessionSettings.h"
+#include "Engine/Engine.h"
+#include "Engine/GameInstance.h"
+#include "Kismet/GameplayStatics.h"
+
+static const FName RoomKey(TEXT("TRIGGER_ROOM"));
+static const FString MenuMap(TEXT("/Game/Game/Maps/Trigger_Menu"));
+
+IOnlineSessionPtr UTriggerSessions::Sessions() const
+{
+    IOnlineSubsystem* OSS = Online::GetSubsystem(GetWorld(), TEXT("NULL"));
+    return OSS ? OSS->GetSessionInterface() : nullptr;
+}
+
+FString UTriggerSessions::CleanName(const FString& Value, const FString& Fallback)
+{
+    FString Result;
+    for (TCHAR C : Value.TrimStartAndEnd())
+        if (C >= 32 && C != '?' && C != '&' && C != '/' && C != '\\' && C != '=' && C != '%') Result.AppendChar(C);
+    Result = Result.Left(24).TrimStartAndEnd();
+    return Result.IsEmpty() ? Fallback : Result;
+}
+
+bool UTriggerSessions::ValidAddress(const FString& Value)
+{
+    auto Digits = [](const FString& S) { if (S.IsEmpty()) return false; for (TCHAR C:S) if (C<'0' || C>'9') return false; return true; };
+    FString IP, Port;
+    if (!Value.Split(TEXT(":"), &IP, &Port)) IP = Value;
+    else if (Port.Len()>5 || !Digits(Port) || FCString::Atoi(*Port) < 1 || FCString::Atoi(*Port) > 65535) return false;
+    TArray<FString> Parts;
+    IP.ParseIntoArray(Parts, TEXT("."), false);
+    if (Parts.Num() != 4) return false;
+    for (const FString& P : Parts)
+        if (P.Len() > 3 || !Digits(P) || FCString::Atoi(*P) > 255) return false;
+    return true;
+}
+
+void UTriggerSessions::BindSessions()
+{
+    if (BoundSessions == Sessions()) return;
+    if (BoundSessions)
+    {
+        BoundSessions->ClearOnCreateSessionCompleteDelegate_Handle(Created);
+        BoundSessions->ClearOnFindSessionsCompleteDelegate_Handle(Found);
+        BoundSessions->ClearOnJoinSessionCompleteDelegate_Handle(Joined);
+    }
+    BoundSessions = Sessions();
+    if (auto S = Sessions())
+    {
+        Created = S->AddOnCreateSessionCompleteDelegate_Handle(FOnCreateSessionCompleteDelegate::CreateWeakLambda(this,
+            [this](FName, bool Ok)
+            {
+                Busy = false;
+                if (Ok) UGameplayStatics::OpenLevel(this, FName(*MenuMap), true, TEXT("listen?Room=1"));
+                else Status = TEXT("방을 만들지 못했습니다. 다시 시도해 주세요.");
+            }));
+        Found = S->AddOnFindSessionsCompleteDelegate_Handle(FOnFindSessionsCompleteDelegate::CreateWeakLambda(this,
+            [this](bool Ok)
+            {
+                Busy = false;
+                if (Results) Results->SearchResults.RemoveAll([](const FOnlineSessionSearchResult& R) { return !R.Session.SessionSettings.Settings.Contains(RoomKey); });
+                Status = Ok ? TEXT("검색 완료 · 같은 LAN의 방만 표시됩니다.") : TEXT("방 검색에 실패했습니다.");
+            }));
+        Joined = S->AddOnJoinSessionCompleteDelegate_Handle(FOnJoinSessionCompleteDelegate::CreateWeakLambda(this,
+            [this](FName Name, EOnJoinSessionCompleteResult::Type Result)
+            {
+                FString Address;
+                auto S = Sessions();
+                if (Result == EOnJoinSessionCompleteResult::Success && S && S->GetResolvedConnectString(Name, Address))
+                {
+                    Status = TEXT("방에 연결 중...");
+                    if (auto* PC = GetGameInstance()->GetFirstLocalPlayerController()) PC->ClientTravel(Address, TRAVEL_Absolute);
+                }
+                else { Busy = false; Status = TEXT("참가하지 못했습니다. 방이 닫혔거나 가득 찼습니다."); if (S) S->DestroySession(NAME_GameSession); }
+            }));
+    }
+}
+
+void UTriggerSessions::Initialize(FSubsystemCollectionBase& Collection)
+{
+    Super::Initialize(Collection);
+    NetworkFailed = GEngine->OnNetworkFailure().AddWeakLambda(this, [this](UWorld* World, UNetDriver*, ENetworkFailure::Type, const FString&)
+    {
+        if (World == GetWorld()) { Leave(); Status = TEXT("연결이 종료되었습니다. 방장이 나갔거나 연결에 실패했습니다."); }
+    });
+    TravelFailed = GEngine->OnTravelFailure().AddWeakLambda(this, [this](UWorld* World, ETravelFailure::Type, const FString&)
+    {
+        if (World == GetWorld()) { Leave(); Status = TEXT("맵 이동에 실패했습니다."); }
+    });
+}
+
+void UTriggerSessions::Deinitialize()
+{
+    if (auto S = BoundSessions)
+    {
+        S->ClearOnCreateSessionCompleteDelegate_Handle(Created);
+        S->ClearOnFindSessionsCompleteDelegate_Handle(Found);
+        S->ClearOnJoinSessionCompleteDelegate_Handle(Joined);
+    }
+    GEngine->OnNetworkFailure().Remove(NetworkFailed);
+    GEngine->OnTravelFailure().Remove(TravelFailed);
+    Super::Deinitialize();
+}
+
+void UTriggerSessions::Search()
+{
+    if (Busy) return;
+    BindSessions();
+    auto S = Sessions();
+    if (!S) { Status = TEXT("LAN 시스템을 사용할 수 없습니다."); return; }
+    Results = MakeShared<FOnlineSessionSearch>();
+    Results->bIsLanQuery = true;
+    Results->MaxSearchResults = 50;
+    Results->TimeoutInSeconds = 5;
+    Busy = true;
+    Status = TEXT("방 검색 중...");
+    if (!S->FindSessions(0, Results.ToSharedRef())) { Busy = false; Status = TEXT("검색을 시작하지 못했습니다."); }
+}
+
+void UTriggerSessions::Host(const FString& Name)
+{
+    if (Busy) return;
+    BindSessions();
+    auto S = Sessions();
+    if (!S) { Status = TEXT("LAN 시스템을 사용할 수 없습니다."); return; }
+    if (S->GetNamedSession(NAME_GameSession)) { Status = TEXT("이전 방을 정리 중입니다. 잠시 후 다시 시도해 주세요."); S->DestroySession(NAME_GameSession); return; }
+    RoomName = CleanName(Name, TEXT("트리거 연습방"));
+    FOnlineSessionSettings Settings;
+    Settings.bIsLANMatch = true;
+    Settings.bShouldAdvertise = true;
+    Settings.bAllowJoinInProgress = true;
+    Settings.NumPublicConnections = 6;
+    Settings.Set(RoomKey, RoomName, EOnlineDataAdvertisementType::ViaOnlineServiceAndPing);
+    Settings.Set(FName(TEXT("BOTS")), 0, EOnlineDataAdvertisementType::ViaOnlineServiceAndPing);
+    Settings.Set(FName(TEXT("PLAYING")), false, EOnlineDataAdvertisementType::ViaOnlineServiceAndPing);
+    Busy = true;
+    Status = TEXT("방 생성 중...");
+    if (!S->CreateSession(0, NAME_GameSession, Settings)) { Busy = false; Status = TEXT("방 생성을 시작하지 못했습니다."); }
+}
+
+void UTriggerSessions::Join(int32 Index)
+{
+    if (Busy || !Results || !Results->SearchResults.IsValidIndex(Index)) return;
+    BindSessions();
+    const auto& R = Results->SearchResults[Index];
+    bool Playing = false;
+    int32 Bots = 0;
+    R.Session.SessionSettings.Get(FName(TEXT("PLAYING")), Playing);
+    R.Session.SessionSettings.Get(FName(TEXT("BOTS")), Bots);
+    if (Playing || R.Session.NumOpenPublicConnections <= Bots) { Status = TEXT("참가 가능한 대기실을 선택해 주세요."); return; }
+    if (auto S = Sessions())
+    {
+        Busy = true;
+        Status = TEXT("방에 참가 중...");
+        if (!S->JoinSession(0, NAME_GameSession, R)) { Busy = false; Status = TEXT("방 참가를 시작하지 못했습니다."); }
+    }
+}
+
+void UTriggerSessions::Direct(const FString& Address)
+{
+    if (Busy) return;
+    const FString Clean = Address.TrimStartAndEnd();
+    if (!ValidAddress(Clean)) { Status = TEXT("IPv4 주소 또는 IPv4:포트를 입력해 주세요."); return; }
+    Busy = true;
+    Status = TEXT("직접 연결 중...");
+    if (auto* PC = GetGameInstance()->GetFirstLocalPlayerController()) PC->ClientTravel(Clean, TRAVEL_Absolute);
+}
+
+void UTriggerSessions::Leave()
+{
+    Busy = false;
+    Results.Reset();
+    ReturnToBrowser = true;
+    if (auto S = Sessions()) S->DestroySession(NAME_GameSession);
+    UGameplayStatics::OpenLevel(this, FName(*MenuMap));
+}
+
+void UTriggerSessions::Advertise(int32 Bots, bool Playing)
+{
+    if (auto S = Sessions())
+        if (auto* Room = S->GetNamedSession(NAME_GameSession))
+        {
+            Room->SessionSettings.Set(FName(TEXT("BOTS")), Bots, EOnlineDataAdvertisementType::ViaOnlineServiceAndPing);
+            Room->SessionSettings.Set(FName(TEXT("PLAYING")), Playing, EOnlineDataAdvertisementType::ViaOnlineServiceAndPing);
+            S->UpdateSession(NAME_GameSession, Room->SessionSettings);
+        }
+}

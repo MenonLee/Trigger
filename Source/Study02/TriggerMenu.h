@@ -1,0 +1,134 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Subsystems/GameInstanceSubsystem.h"
+#include "GameFramework/GameModeBase.h"
+#include "GameFramework/GameStateBase.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerState.h"
+#include "AIController.h"
+#include "Interfaces/OnlineSessionInterface.h"
+#include "TriggerMenu.generated.h"
+
+class FOnlineSessionSearch;
+class STriggerMenu;
+
+UCLASS()
+class STUDY02_API UTriggerSessions : public UGameInstanceSubsystem
+{
+    GENERATED_BODY()
+public:
+    virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+    virtual void Deinitialize() override;
+    void Search();
+    void Host(const FString& Name);
+    void Join(int32 Index);
+    void Direct(const FString& Address);
+    void Leave();
+    void Advertise(int32 Bots, bool Playing);
+    IOnlineSessionPtr Sessions() const;
+    TSharedPtr<FOnlineSessionSearch> Results;
+    FString Nickname = TEXT("PLAYER_01"), RoomName = TEXT("트리거 연습방"), Status;
+    bool Busy = false, ReturnToBrowser = false;
+    static bool ValidAddress(const FString& Address);
+    static FString CleanName(const FString& Value, const FString& Fallback);
+private:
+    void BindSessions();
+    IOnlineSessionPtr BoundSessions;
+    FDelegateHandle Created, Found, Joined, NetworkFailed, TravelFailed;
+};
+
+UCLASS()
+class STUDY02_API ATriggerPlayerState : public APlayerState
+{
+    GENERATED_BODY()
+public:
+    UPROPERTY(Replicated) bool Ready = false;
+    UPROPERTY(Replicated) bool Host = false;
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
+};
+
+UCLASS()
+class STUDY02_API ATriggerLobbyState : public AGameStateBase
+{
+    GENERATED_BODY()
+public:
+    UPROPERTY(Replicated) FString RoomName;
+    UPROPERTY(Replicated) int32 Bots = 0;
+    UPROPERTY(Replicated) bool Starting = false;
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
+    bool CanStart() const;
+};
+
+UCLASS()
+class STUDY02_API ATriggerMenuController : public APlayerController
+{
+    GENERATED_BODY()
+public:
+    virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+    virtual void Tick(float Dt) override;
+    UFUNCTION(Server, Reliable) void ServerName(const FString& Name);
+    UFUNCTION(Server, Reliable) void ServerReady();
+    UFUNCTION(Server, Reliable) void ServerBots(int32 Delta);
+    UFUNCTION(Server, Reliable) void ServerStart();
+    UFUNCTION(Exec) void MenuAction(const FString& Action);
+    void ShowPage(int32 Page);
+    void Rebuild();
+    bool IsRoom() const;
+    int32 Page = 0;
+    TSharedPtr<STriggerMenu> Menu;
+private:
+    UPROPERTY() TObjectPtr<class ACameraActor> MenuCamera;
+    UPROPERTY() TObjectPtr<class ARifleViewCharacter> Preview;
+    FTransform CameraBase;
+    float Elapsed = 0;
+    float OldFrameLimit = 0;
+};
+
+UCLASS()
+class STUDY02_API ATriggerMenuMode : public AGameModeBase
+{
+    GENERATED_BODY()
+public:
+    ATriggerMenuMode();
+    virtual void BeginPlay() override;
+    virtual void PostLogin(APlayerController* Player) override;
+    virtual void Logout(AController* Player) override;
+    virtual void PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& Error) override;
+};
+
+UCLASS()
+class STUDY02_API ATriggerCombatMode : public AGameModeBase
+{
+    GENERATED_BODY()
+public:
+    ATriggerCombatMode();
+    virtual void BeginPlay() override;
+    virtual void PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& Error) override;
+};
+
+UCLASS()
+class STUDY02_API ATriggerCombatController : public APlayerController
+{
+    GENERATED_BODY()
+public:
+    virtual void BeginPlay() override;
+    virtual void SetupInputComponent() override;
+    virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+    UFUNCTION(Server, Reliable) void ServerNickname(const FString& Name);
+    void ToggleMenu();
+private:
+    TSharedPtr<class SWidget> ExitMenu;
+};
+
+UCLASS()
+class STUDY02_API ATriggerBotController : public AAIController
+{
+    GENERATED_BODY()
+public:
+    ATriggerBotController();
+    virtual void Tick(float Dt) override;
+private:
+    float NextThink = 0;
+};
