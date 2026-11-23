@@ -12,6 +12,7 @@ public class Study02 : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[] { "AnimationCore", "EnhancedInput", "SlateCore", "Slate", "OnlineSubsystem", "OnlineSubsystemUtils", "AIModule", "NavigationSystem" });
 		DynamicallyLoadedModuleNames.Add("OnlineSubsystemNull");
+		RuntimeDependencies.Add("$(ProjectDir)/Content/Slate/Fonts/*", StagedFileType.UFS);
 
 		// Uncomment if you are using Slate UI
 		// PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });

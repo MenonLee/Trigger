@@ -1,5 +1,6 @@
 #include "TriggerMenu.h"
 #include "TriggerMenuWidget.h"
+#include "TriggerMenuStyle.h"
 #include "RifleViewCharacter.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -68,7 +69,10 @@ void ATriggerMenuMode::Logout(AController* Player)
 {
     Super::Logout(Player);
     auto* State=GetGameState<ATriggerLobbyState>();
-    GetGameInstance()->GetSubsystem<UTriggerSessions>()->Advertise(State->Bots, State->Starting);
+    // PIE teardown can destroy the session subsystem before the last controller logs out.
+    auto* Instance=GetGameInstance();
+    auto* Session=Instance ? Instance->GetSubsystem<UTriggerSessions>() : nullptr;
+    if (State && Session) Session->Advertise(State->Bots, State->Starting);
 }
 void ATriggerMenuMode::PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& Id, FString& Error)
 {
@@ -240,9 +244,9 @@ void ATriggerCombatController::ToggleMenu()
     TWeakObjectPtr<ATriggerCombatController> Weak(this);
     ExitMenu=SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0,0,0,.65f))
         .HAlign(HAlign_Center).VAlign(VAlign_Center).Padding(20)[SNew(SBox).WidthOverride(480)[SNew(SVerticalBox)
-        +SVerticalBox::Slot().AutoHeight().Padding(8)[SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular",18)).ColorAndOpacity(FLinearColor::White).Text(FText::FromString(TEXT("게임은 계속 진행됩니다.")))]
-        +SVerticalBox::Slot().AutoHeight().Padding(8)[SNew(SButton).ContentPadding(16).OnClicked_Lambda([Weak]{if(Weak.IsValid())Weak->ToggleMenu();return FReply::Handled();})[SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular",18)).Text(FText::FromString(TEXT("계속하기")))]]
-        +SVerticalBox::Slot().AutoHeight().Padding(8)[SNew(SButton).ContentPadding(16).OnClicked_Lambda([Weak]{if(Weak.IsValid())Weak->GetGameInstance()->GetSubsystem<UTriggerSessions>()->Leave();return FReply::Handled();})[SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular",16)).Text(FText::FromString(TEXT("방 나가기 · 방장이 나가면 게임 종료")))]]
+        +SVerticalBox::Slot().AutoHeight().Padding(8)[SNew(STextBlock).Font(TriggerMenuStyle::Font(18)).ColorAndOpacity(FLinearColor::White).Text(FText::FromString(TEXT("게임은 계속 진행됩니다.")))]
+        +SVerticalBox::Slot().AutoHeight().Padding(8)[SNew(SButton).ButtonStyle(&TriggerMenuStyle::Button(true)).ContentPadding(16).OnClicked_Lambda([Weak]{if(Weak.IsValid())Weak->ToggleMenu();return FReply::Handled();})[SNew(STextBlock).Font(TriggerMenuStyle::Font(18)).Text(FText::FromString(TEXT("계속하기")))]]
+        +SVerticalBox::Slot().AutoHeight().Padding(8)[SNew(SButton).ButtonStyle(&TriggerMenuStyle::Button(true)).ContentPadding(16).OnClicked_Lambda([Weak]{if(Weak.IsValid())Weak->GetGameInstance()->GetSubsystem<UTriggerSessions>()->Leave();return FReply::Handled();})[SNew(STextBlock).Font(TriggerMenuStyle::Font(16)).Text(FText::FromString(TEXT("방 나가기 · 방장이 나가면 게임 종료")))]]
     ]];
     GetWorld()->GetGameViewport()->AddViewportWidgetContent(ExitMenu.ToSharedRef(),100);
     FInputModeUIOnly Input; Input.SetWidgetToFocus(ExitMenu); SetInputMode(Input); bShowMouseCursor=true;
