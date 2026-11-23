@@ -48,6 +48,9 @@ private:
     FTimerHandle ReloadTimer;
     FTimerHandle RespawnTimer;
     double NextShotTime = 0;
+    bool bDeathPresented = false;
+    bool bMatchMovementLocked = false;
+    float DeathTime = 0;
     UPROPERTY() TObjectPtr<class UInputAction> ShootAction;
     UPROPERTY() TObjectPtr<class UInputAction> ReloadAction;
     UPROPERTY() TObjectPtr<class UInputMappingContext> RifleMapping;

@@ -50,7 +50,7 @@ def aim_at(pc, target):
 
 def client_host():
     return next(p for p in unreal.GameplayStatics.get_all_actors_of_class(client, unreal.RifleViewCharacter)
-                if p != client_pc.get_controlled_pawn())
+                if p != client_pc.get_controlled_pawn() and p.get_editor_property('player_state'))
 
 def shot(pc):
     world = server if pc == host_pc else client
@@ -120,7 +120,7 @@ def steps():
           and entries[0].get_editor_property('VictimName') == host_state.get_player_name(), 'Real killer and victim names replicated in feed')
     unreal.GameplayStatics.apply_damage(host, 100, guest_pc_on_server, server_guest, unreal.DamageType)
     check(score(guest_state) == 1 and len(feed_entries(server)) == 1, 'Repeated damage on dead pawn cannot duplicate kill or feed')
-    check(not host.get_actor_enable_collision(), 'Dead pawn collision disabled')
+    check(host.capsule_component.get_collision_enabled() == unreal.CollisionEnabled.NO_COLLISION, 'Dead pawn gameplay capsule disabled')
     ammo = prop(host, 'MagazineAmmo')
     yield from shot(host_pc)
     yield .3

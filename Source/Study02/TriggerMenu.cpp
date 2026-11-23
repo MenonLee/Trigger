@@ -1,6 +1,7 @@
 #include "TriggerMenu.h"
 #include "TriggerMenuWidget.h"
 #include "TriggerMenuStyle.h"
+#include "TriggerMatch.h"
 #include "RifleViewCharacter.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -28,6 +29,7 @@ void ATriggerPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(ATriggerPlayerState, Ready);
     DOREPLIFETIME(ATriggerPlayerState, Host);
+    DOREPLIFETIME(ATriggerPlayerState, Deaths);
 }
 void ATriggerLobbyState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
@@ -54,7 +56,11 @@ ATriggerMenuMode::ATriggerMenuMode()
 void ATriggerMenuMode::BeginPlay()
 {
     Super::BeginPlay();
-    GetGameState<ATriggerLobbyState>()->RoomName = GetGameInstance()->GetSubsystem<UTriggerSessions>()->RoomName;
+    auto* State = GetGameState<ATriggerLobbyState>();
+    auto* Session = GetGameInstance()->GetSubsystem<UTriggerSessions>();
+    State->RoomName = Session->RoomName;
+    State->Bots = FMath::Clamp(UGameplayStatics::GetIntOption(OptionsString,TEXT("Bots"),0),0,5);
+    Session->Advertise(State->Bots, false);
 }
 void ATriggerMenuMode::PostLogin(APlayerController* Player)
 {
@@ -204,6 +210,9 @@ ATriggerCombatMode::ATriggerCombatMode()
     static ConstructorHelpers::FClassFinder<APawn> Pawn(TEXT("/Game/Assets/Weapons/Rifle/Blueprints/BP_DemoCharacter"));
     DefaultPawnClass = Pawn.Class;
     PlayerControllerClass = ATriggerCombatController::StaticClass();
+    PlayerStateClass = ATriggerPlayerState::StaticClass();
+    GameStateClass = ATriggerMatchState::StaticClass();
+    PrimaryActorTick.bCanEverTick = true;
 }
 void ATriggerCombatMode::PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& Id, FString& Error)
 {
@@ -232,6 +241,7 @@ void ATriggerCombatController::SetupInputComponent()
 }
 void ATriggerCombatController::ToggleMenu()
 {
+    if (ResultsMenu) return;
     if (ExitMenu)
     {
         GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(ExitMenu.ToSharedRef());
@@ -256,13 +266,19 @@ void ATriggerCombatController::EndPlay(const EEndPlayReason::Type Reason)
 {
     if (ExitMenu && GetWorld()->GetGameViewport()) GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(ExitMenu.ToSharedRef());
     ExitMenu.Reset();
+    if (ResultsMenu && GetWorld()->GetGameViewport()) GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(ResultsMenu.ToSharedRef());
+    ResultsMenu.Reset();
     Super::EndPlay(Reason);
 }
 void ATriggerCombatMode::BeginPlay()
 {
     Super::BeginPlay();
-    const int32 Bots = FMath::Clamp(UGameplayStatics::GetIntOption(OptionsString, TEXT("Bots"), 0),0,5);
-    for (int32 I=0; I<Bots; ++I)
+    auto* State = GetGameState<ATriggerMatchState>();
+    State->PhaseEndsAt = State->GetServerWorldTimeSeconds() + 3;
+    State->KillLimit = FMath::Clamp(UGameplayStatics::GetIntOption(OptionsString,TEXT("KillLimit"),30),1,100);
+    MatchSeconds = FMath::Clamp(UGameplayStatics::GetIntOption(OptionsString,TEXT("MatchSeconds"),600),10,3600);
+    MatchBots = FMath::Clamp(UGameplayStatics::GetIntOption(OptionsString, TEXT("Bots"), 0),0,5);
+    for (int32 I=0; I<MatchBots; ++I)
     {
         auto* Bot = GetWorld()->SpawnActor<ATriggerBotController>();
         if (Bot && Bot->PlayerState)
@@ -273,12 +289,96 @@ void ATriggerCombatMode::BeginPlay()
     }
 }
 ATriggerBotController::ATriggerBotController() { bWantsPlayerState=true; PrimaryActorTick.bCanEverTick=true; }
+void ATriggerCombatMode::Tick(float Dt)
+{
+    Super::Tick(Dt);
+    auto* State = GetGameState<ATriggerMatchState>();
+    if (!State || Returning) return;
+    const double Now = State->GetServerWorldTimeSeconds();
+    if (State->Phase == ETriggerMatchPhase::Countdown && Now >= State->PhaseEndsAt)
+    {
+        State->Phase = ETriggerMatchPhase::Playing;
+        State->PhaseEndsAt = Now + MatchSeconds;
+        State->ForceNetUpdate();
+    }
+    if (State->Phase == ETriggerMatchPhase::Playing) CheckMatchEnd();
+    if (State->Phase == ETriggerMatchPhase::Results && Now >= State->PhaseEndsAt)
+    {
+        Returning = true;
+        // Relative travel preserves the listening port used by connected clients.
+        GetWorld()->ServerTravel(FString::Printf(TEXT("/Game/Game/Maps/Trigger_Menu?game=/Script/Study02.TriggerMenuMode?Bots=%d%s"),MatchBots,GetNetMode()==NM_ListenServer ? TEXT("?listen") : TEXT("")),false);
+    }
+}
+void ATriggerCombatMode::CheckMatchEnd()
+{
+    auto* State = GetGameState<ATriggerMatchState>();
+    if (!State || State->Phase != ETriggerMatchPhase::Playing) return;
+    int32 TopKills = 0;
+    for (const APlayerState* Player : State->PlayerArray)
+        if (IsValid(Player)) TopKills = FMath::Max(TopKills,FMath::RoundToInt(Player->GetScore()));
+    if (!ATriggerMatchState::ShouldFinish(TopKills,State->KillLimit,State->PhaseEndsAt-State->GetServerWorldTimeSeconds())) return;
+    State->Results.Reset();
+    for (const APlayerState* Player : State->PlayerArray)
+    {
+        if (!IsValid(Player) || Player->IsOnlyASpectator()) continue;
+        FTriggerResult Row;
+        Row.Name = Player->GetPlayerName(); Row.PlayerId = Player->GetPlayerId();
+        Row.Kills = FMath::RoundToInt(Player->GetScore());
+        if (const auto* P = Cast<ATriggerPlayerState>(Player)) Row.Deaths = P->Deaths;
+        State->Results.Add(Row);
+    }
+    State->Results.Sort([](const FTriggerResult& A,const FTriggerResult& B) { return A.Kills != B.Kills ? A.Kills > B.Kills : A.PlayerId < B.PlayerId; });
+    State->Phase = ETriggerMatchPhase::Results;
+    State->PhaseEndsAt = State->GetServerWorldTimeSeconds() + 15;
+    State->ForceNetUpdate();
+}
+void ATriggerCombatController::Tick(float Dt)
+{
+    Super::Tick(Dt);
+    const auto* State = GetWorld()->GetGameState<ATriggerMatchState>();
+    if (!State) return;
+    if (IsLocalController() && State->Phase == ETriggerMatchPhase::Results && !ResultsMenu && State->Results.Num()) ShowResults();
+}
+void ATriggerCombatController::ShowResults()
+{
+    const auto* State = GetWorld()->GetGameState<ATriggerMatchState>();
+    if (!State) return;
+    if (ExitMenu) ToggleMenu();
+    auto Text = [](const FString& Value,int32 Size,FLinearColor Color=FLinearColor(.9f,.86f,.77f))
+    { return SNew(STextBlock).Text(FText::FromString(Value)).Font(TriggerMenuStyle::Font(Size)).ColorAndOpacity(Color); };
+    TSharedPtr<SVerticalBox> Rows;
+    ResultsMenu = SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+        .BorderBackgroundColor(FLinearColor(0.015f,.018f,.02f,.92f)).HAlign(HAlign_Center).VAlign(VAlign_Center)
+        [SNew(SBox).WidthOverride(850)[SAssignNew(Rows,SVerticalBox)]];
+    Rows->AddSlot().AutoHeight().Padding(0,0,0,18)[Text(TEXT("경기 종료"),36)];
+    Rows->AddSlot().AutoHeight().Padding(0,0,0,20)[SNew(SHorizontalBox)
+        +SHorizontalBox::Slot().FillWidth(.18f)[Text(TEXT("순위"),16)]
+        +SHorizontalBox::Slot().FillWidth(.62f)[Text(TEXT("플레이어"),16)]
+        +SHorizontalBox::Slot().FillWidth(.2f).HAlign(HAlign_Right)[Text(TEXT("킬 / 데스"),16)]];
+    int32 Rank = 1;
+    for (int32 I=0; I<State->Results.Num(); ++I)
+    {
+        const auto& Row = State->Results[I];
+        if (I && Row.Kills != State->Results[I-1].Kills) Rank = I+1;
+        const FLinearColor Color = PlayerState && PlayerState->GetPlayerId()==Row.PlayerId ? FLinearColor(.95f,.57f,.12f) : FLinearColor(.9f,.86f,.77f);
+        Rows->AddSlot().AutoHeight().Padding(0,10)[SNew(SHorizontalBox)
+            +SHorizontalBox::Slot().FillWidth(.18f)[Text(FString::Printf(TEXT("#%d"),Rank),22,Color)]
+            +SHorizontalBox::Slot().FillWidth(.62f)[Text(Row.Name,22,Color)]
+            +SHorizontalBox::Slot().FillWidth(.2f).HAlign(HAlign_Right)[Text(FString::Printf(TEXT("%d / %d"),Row.Kills,Row.Deaths),22,Color)]];
+    }
+    TWeakObjectPtr<ATriggerMatchState> WeakState(GetWorld()->GetGameState<ATriggerMatchState>());
+    Rows->AddSlot().AutoHeight().Padding(0,30,0,0)[SNew(STextBlock).Font(TriggerMenuStyle::Font(18)).ColorAndOpacity(FLinearColor(.95f,.57f,.12f))
+        .Text_Lambda([WeakState] { return FText::FromString(FString::Printf(TEXT("%d초 후 모두 로비로 돌아갑니다."),WeakState.IsValid()?WeakState->SecondsLeft():0)); })];
+    GetWorld()->GetGameViewport()->AddViewportWidgetContent(ResultsMenu.ToSharedRef(),110);
+    SetInputMode(FInputModeUIOnly()); bShowMouseCursor=true;
+}
 void ATriggerBotController::Tick(float Dt)
 {
     Super::Tick(Dt);
     if (!HasAuthority() || GetWorld()->TimeSeconds < NextThink) return;
     NextThink=GetWorld()->TimeSeconds+.3f;
     auto* Self=Cast<ARifleViewCharacter>(GetPawn());
+    if (!ATriggerMatchState::AllowsCombat(GetWorld())) { StopMovement(); ClearFocus(EAIFocusPriority::Gameplay); return; }
     if (!Self || Self->Health <= 0) return;
     ARifleViewCharacter* Target=nullptr;
     float Distance=FMath::Square(5000.f);

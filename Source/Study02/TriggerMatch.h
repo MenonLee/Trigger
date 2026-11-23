@@ -1,0 +1,33 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/GameStateBase.h"
+#include "TriggerMatch.generated.h"
+
+UENUM(BlueprintType)
+enum class ETriggerMatchPhase : uint8 { Countdown, Playing, Results };
+
+USTRUCT(BlueprintType)
+struct FTriggerResult
+{
+    GENERATED_BODY()
+    UPROPERTY(BlueprintReadOnly) FString Name;
+    UPROPERTY(BlueprintReadOnly) int32 PlayerId = -1;
+    UPROPERTY(BlueprintReadOnly) int32 Kills = 0;
+    UPROPERTY(BlueprintReadOnly) int32 Deaths = 0;
+};
+
+UCLASS()
+class STUDY02_API ATriggerMatchState : public AGameStateBase
+{
+    GENERATED_BODY()
+public:
+    UPROPERTY(Replicated, BlueprintReadOnly) ETriggerMatchPhase Phase = ETriggerMatchPhase::Countdown;
+    UPROPERTY(Replicated, BlueprintReadOnly) double PhaseEndsAt = 0;
+    UPROPERTY(Replicated, BlueprintReadOnly) int32 KillLimit = 30;
+    UPROPERTY(Replicated, BlueprintReadOnly) TArray<FTriggerResult> Results;
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
+    int32 SecondsLeft() const;
+    static bool AllowsCombat(const UWorld* World);
+    static bool ShouldFinish(int32 TopKills, int32 Limit, double Remaining);
+};

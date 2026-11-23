@@ -45,6 +45,7 @@ class STUDY02_API ATriggerPlayerState : public APlayerState
 public:
     UPROPERTY(Replicated) bool Ready = false;
     UPROPERTY(Replicated) bool Host = false;
+    UPROPERTY(Replicated, BlueprintReadOnly) int32 Deaths = 0;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
 };
 
@@ -105,7 +106,13 @@ class STUDY02_API ATriggerCombatMode : public AGameModeBase
 public:
     ATriggerCombatMode();
     virtual void BeginPlay() override;
+    virtual void Tick(float Dt) override;
+    void CheckMatchEnd();
     virtual void PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& Error) override;
+private:
+    float MatchSeconds = 600;
+    int32 MatchBots = 0;
+    bool Returning = false;
 };
 
 UCLASS()
@@ -114,12 +121,15 @@ class STUDY02_API ATriggerCombatController : public APlayerController
     GENERATED_BODY()
 public:
     virtual void BeginPlay() override;
+    virtual void Tick(float Dt) override;
     virtual void SetupInputComponent() override;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     UFUNCTION(Server, Reliable) void ServerNickname(const FString& Name);
     void ToggleMenu();
 private:
     TSharedPtr<class SWidget> ExitMenu;
+    TSharedPtr<class SWidget> ResultsMenu;
+    void ShowResults();
 };
 
 UCLASS()

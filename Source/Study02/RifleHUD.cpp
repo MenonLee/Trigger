@@ -1,6 +1,7 @@
 #include "RifleHUD.h"
 #include "RifleViewCharacter.h"
 #include "RifleKillFeed.h"
+#include "TriggerMatch.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerState.h"
 #include "Engine/Canvas.h"
@@ -63,8 +64,15 @@ void ARifleHUD::DrawHUD()
     if (Player && Match)
         for (const APlayerState* Other : Match->PlayerArray)
             if (IsValid(Other) && !Other->IsOnlyASpectator() && Other->GetScore() > Player->GetScore()) ++Rank;
-    // shortcut: the timer remains a preview until match timing exists.
-    Text(TEXT("07:42"), W * .5f, 24, 2.1f, White, true);
+    const auto* MatchState = Cast<ATriggerMatchState>(Match);
+    if (MatchState && MatchState->Phase == ETriggerMatchPhase::Results) return;
+    const int32 Remaining = MatchState ? MatchState->SecondsLeft() : 0;
+    Text(MatchState ? FString::Printf(TEXT("%02d:%02d"),Remaining/60,Remaining%60) : TEXT("--:--"), W * .5f, 24, 2.1f, White, true);
+    if (MatchState && MatchState->Phase == ETriggerMatchPhase::Countdown)
+    {
+        Text(FString::Printf(TEXT("STARTING IN %d"),Remaining),W*.5f,H*.5f,1.8f,Amber,true);
+        return;
+    }
     float ScoreX = W * .5f - 112;
     ScoreX += Text(FString::Printf(TEXT("#%d   /   "), Rank), ScoreX, 90, 1.f, White);
     ScoreX += Text(FString::FromInt(Kills), ScoreX, 90, 1.f, Amber);

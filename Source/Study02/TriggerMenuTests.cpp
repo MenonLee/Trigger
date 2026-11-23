@@ -1,7 +1,17 @@
 #include "TriggerMenu.h"
+#include "TriggerMatch.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTriggerMatchRules, "Trigger.Match.EndConditions", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTriggerMatchRules::RunTest(const FString&)
+{
+    TestFalse(TEXT("Continue below target while time remains"),ATriggerMatchState::ShouldFinish(29,30,.01));
+    TestTrue(TEXT("Target kill ends immediately"),ATriggerMatchState::ShouldFinish(30,30,500));
+    TestTrue(TEXT("Time limit ends even a scoreless match"),ATriggerMatchState::ShouldFinish(0,30,0));
+    TestTrue(TEXT("Delayed tick still ends match"),ATriggerMatchState::ShouldFinish(1,30,-1));
+    return true;
+}
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTriggerMenuValidation, "Trigger.Menu.InputValidation", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTriggerMenuValidation::RunTest(const FString&)
 {

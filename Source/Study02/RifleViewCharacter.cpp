@@ -2,6 +2,9 @@
 #include "RifleBodyAnimInstance.h"
 #include "RifleHUD.h"
 #include "RifleKillFeed.h"
+#include "TriggerMenu.h"
+#include "TriggerMatch.h"
+#include "PhysicsEngine/PhysicsAsset.h"
 #include "GameFramework/PlayerState.h"
 #include "RifleImpactLibrary.h"
 #include "Animation/AnimMontage.h"
@@ -72,6 +75,8 @@ ARifleViewCharacter::ARifleViewCharacter()
     ThirdPersonWeapon->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     static ConstructorHelpers::FObjectFinder<USkeletalMesh> Body(TEXT("/Game/Assets/Characters/Quantum/Mesh/SKM_QuantumCharacter"));
     GetMesh()->SetSkeletalMesh(Body.Object);
+    static ConstructorHelpers::FObjectFinder<UPhysicsAsset> Physics(TEXT("/Game/Assets/Characters/Quantum/Mesh/PA_QuantumCharacter"));
+    GetMesh()->SetPhysicsAsset(Physics.Object);
     GetMesh()->SetAnimInstanceClass(URifleBodyAnimInstance::StaticClass());
 }
 
@@ -127,14 +132,14 @@ void ARifleViewCharacter::SetupPlayerInputComponent(UInputComponent* Input)
 
 void ARifleViewCharacter::TogglePerspective()
 {
-    if (!IsLocallyControlled() || !ViewCamera) return;
+    if (!IsLocallyControlled() || !ViewCamera || Health <= 0) return;
     bThirdPerson = !bThirdPerson;
     ApplyPerspective();
 }
 
 void ARifleViewCharacter::ApplyPerspective()
 {
-    const bool bFirstPerson = IsLocallyControlled() && !bThirdPerson;
+    const bool bFirstPerson = Health > 0 && IsLocallyControlled() && !bThirdPerson;
     GetMesh()->SetOwnerNoSee(bFirstPerson);
     ThirdPersonWeapon->SetOwnerNoSee(bFirstPerson);
     for (USkeletalMeshComponent* Component : {FirstPersonHands.Get(), FirstPersonWeapon.Get(), FirstPersonGloves.Get()})
@@ -149,6 +154,13 @@ void ARifleViewCharacter::ApplyPerspective()
 void ARifleViewCharacter::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    if (Health > 0)
+    {
+        const bool Locked = !ATriggerMatchState::AllowsCombat(GetWorld());
+        if (Locked) { GetCharacterMovement()->StopMovementImmediately(); GetCharacterMovement()->DisableMovement(); }
+        else if (bMatchMovementLocked) GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+        bMatchMovementLocked = Locked;
+    }
     if (!IsLocallyControlled()) return;
     // The existing ADS timeline continues to control this camera's FOV in either view.
     if (ViewCamera && bThirdPerson)
@@ -194,7 +206,7 @@ void ARifleViewCharacter::PawnClientRestart()
 
 void ARifleViewCharacter::StartAim()
 {
-    if (Health <= 0) return;
+    if (Health <= 0 || !ATriggerMatchState::AllowsCombat(GetWorld())) return;
     bSprintCanceled |= bSprinting;
     bSprinting = false;
     bAiming = true;
@@ -212,7 +224,7 @@ void ARifleViewCharacter::StopAim()
 
 void ARifleViewCharacter::StartSprint()
 {
-    if (Health <= 0) return;
+    if (Health <= 0 || !ATriggerMatchState::AllowsCombat(GetWorld())) return;
     if (bAiming) bSprintCanceled = true;
     if (bAiming || bSprintCanceled) return;
     bSprinting = true;
@@ -254,7 +266,7 @@ void ARifleViewCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 
 void ARifleViewCharacter::ServerSetStance_Implementation(bool Aiming, bool Sprinting)
 {
-    if (!HasAuthority() || Health <= 0) return;
+    if (!HasAuthority() || Health <= 0 || !ATriggerMatchState::AllowsCombat(GetWorld())) return;
     bAiming = Aiming;
     bSprinting = Sprinting && !Aiming;
     OnRep_Stance();
@@ -267,7 +279,7 @@ void ARifleViewCharacter::OnRep_Stance()
 
 void ARifleViewCharacter::Fire()
 {
-    if (!IsLocallyControlled() || Health <= 0 || bReloading || bSprinting || MagazineAmmo <= 0) return;
+    if (!ATriggerMatchState::AllowsCombat(GetWorld()) || !IsLocallyControlled() || Health <= 0 || bReloading || bSprinting || MagazineAmmo <= 0) return;
     FRotator Aim = GetControlRotation();
     if (bThirdPerson && ViewCamera)
     {
@@ -285,7 +297,7 @@ void ARifleViewCharacter::Fire()
 void ARifleViewCharacter::ServerFire_Implementation(FRotator Aim)
 {
     const double Now = GetWorld()->GetTimeSeconds();
-    if (!HasAuthority() || !Controller || Health <= 0 || bReloading || bSprinting || MagazineAmmo <= 0 || Aim.ContainsNaN()) return;
+    if (!ATriggerMatchState::AllowsCombat(GetWorld()) || !HasAuthority() || !Controller || Health <= 0 || bReloading || bSprinting || MagazineAmmo <= 0 || Aim.ContainsNaN()) return;
     // Allow packet jitter without letting a client exceed the sustained 0.12-second fire interval.
     if (Now + .025 < NextShotTime) return;
     NextShotTime = FMath::Max(Now, NextShotTime) + .12;
@@ -324,7 +336,7 @@ void ARifleViewCharacter::Reload()
 
 void ARifleViewCharacter::ServerReload_Implementation()
 {
-    if (!HasAuthority() || !Controller || Health <= 0 || bReloading || MagazineAmmo >= 30) return;
+    if (!ATriggerMatchState::AllowsCombat(GetWorld()) || !HasAuthority() || !Controller || Health <= 0 || bReloading || MagazineAmmo >= 30) return;
     bReloading = true;
     const bool Empty = MagazineAmmo == 0;
     const UAnimMontage* Montage = CombatMontages[Empty ? 3 : 2];
@@ -345,7 +357,7 @@ void ARifleViewCharacter::MulticastReload_Implementation(bool Empty)
 
 void ARifleViewCharacter::FinishReload()
 {
-    if (Health <= 0) return;
+    if (Health <= 0 || !ATriggerMatchState::AllowsCombat(GetWorld())) return;
     MagazineAmmo = 30;
     bReloading = false;
     OnRep_Magazine();
@@ -363,13 +375,14 @@ void ARifleViewCharacter::OnRep_Magazine()
 
 float ARifleViewCharacter::TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser)
 {
-    if (!HasAuthority() || Health <= 0 || !FMath::IsFinite(DamageAmount) || DamageAmount <= 0) return 0;
+    if (!ATriggerMatchState::AllowsCombat(GetWorld()) || !HasAuthority() || Health <= 0 || !FMath::IsFinite(DamageAmount) || DamageAmount <= 0) return 0;
     const float Applied = FMath::Clamp(Super::TakeDamage(DamageAmount, DamageEvent, EventInstigator, DamageCauser), 0.f, Health);
     Health -= Applied;
     OnRep_Health();
     ForceNetUpdate();
     if (Health <= 0)
     {
+        if (auto* Victim = GetPlayerState<ATriggerPlayerState>()) { ++Victim->Deaths; Victim->ForceNetUpdate(); }
         ARifleKillFeed::RecordKill(GetWorld(), EventInstigator ? EventInstigator->PlayerState.Get() : nullptr, GetPlayerState());
         GetWorldTimerManager().ClearTimer(ReloadTimer);
         bReloading = false;
@@ -380,10 +393,26 @@ float ARifleViewCharacter::TakeDamage(float DamageAmount, const FDamageEvent& Da
 
 void ARifleViewCharacter::OnRep_Health()
 {
-    if (Health > 0) return;
+    if (Health > 0 || bDeathPresented) return;
+    bDeathPresented = true;
+    DeathTime = GetWorld()->GetTimeSeconds();
     bAiming = bSprinting = false;
-    SetActorEnableCollision(false);
-    SetActorHiddenInGame(true);
+    GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    bThirdPerson = true;
+    ApplyPerspective();
+    GetMesh()->SetOwnerNoSee(false);
+    GetMesh()->SetHiddenInGame(false);
+    GetMesh()->SetCollisionProfileName(TEXT("Ragdoll"));
+    GetMesh()->SetCollisionResponseToChannel(ECC_Pawn,ECR_Ignore);
+    GetMesh()->SetCollisionResponseToChannel(ECC_Camera,ECR_Ignore);
+    GetMesh()->SetCollisionResponseToChannel(ECC_Visibility,ECR_Ignore);
+    GetMesh()->SetAllBodiesSimulatePhysics(true);
+    GetMesh()->SetSimulatePhysics(true);
+    GetMesh()->SetAllBodiesPhysicsBlendWeight(1.f);
+    GetMesh()->WakeAllRigidBodies();
+    GetMesh()->AddImpulse(GetActorForwardVector()*80.f,TEXT("pelvis"),true);
+    // Cosmetic ragdolls simulate locally; gameplay collision and respawn stay server-owned.
+    GetMesh()->bPauseAnims = true;
     GetCharacterMovement()->StopMovementImmediately();
     GetCharacterMovement()->DisableMovement();
     if (AimTimeline) AimTimeline->Stop();
@@ -400,6 +429,7 @@ void ARifleViewCharacter::OnRep_Health()
 
 void ARifleViewCharacter::Respawn()
 {
+    if (!ATriggerMatchState::AllowsCombat(GetWorld())) return;
     AController* Player = Controller;
     AGameModeBase* Mode = GetWorld()->GetAuthGameMode();
     if (!Player || !Mode) { Destroy(); return; }
@@ -412,5 +442,5 @@ void ARifleViewCharacter::Respawn()
         GetWorldTimerManager().SetTimer(RespawnTimer, this, &ARifleViewCharacter::Respawn, 1.f, false);
         return;
     }
-    Destroy();
+    SetLifeSpan(FMath::Max(.1f,10.f-(GetWorld()->GetTimeSeconds()-DeathTime)));
 }
