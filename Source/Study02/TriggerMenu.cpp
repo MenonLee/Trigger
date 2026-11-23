@@ -2,6 +2,8 @@
 #include "TriggerMenuWidget.h"
 #include "TriggerMenuStyle.h"
 #include "TriggerMatch.h"
+#include "TriggerCombatArea.h"
+#include "Components/CapsuleComponent.h"
 #include "RifleViewCharacter.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -273,6 +275,7 @@ void ATriggerCombatController::EndPlay(const EEndPlayReason::Type Reason)
 void ATriggerCombatMode::BeginPlay()
 {
     Super::BeginPlay();
+    CombatArea = ATriggerCombatArea::Find(GetWorld());
     auto* State = GetGameState<ATriggerMatchState>();
     State->PhaseEndsAt = State->GetServerWorldTimeSeconds() + 3;
     State->KillLimit = FMath::Clamp(UGameplayStatics::GetIntOption(OptionsString,TEXT("KillLimit"),30),1,100);
@@ -294,6 +297,9 @@ void ATriggerCombatMode::Tick(float Dt)
     Super::Tick(Dt);
     auto* State = GetGameState<ATriggerMatchState>();
     if (!State || Returning) return;
+    if (CombatArea)
+        for (TActorIterator<ARifleViewCharacter> It(GetWorld()); It; ++It)
+            if (It->GetController()) It->UpdateCombatArea(CombatArea->ContainsLocation(It->GetActorLocation()));
     const double Now = State->GetServerWorldTimeSeconds();
     if (State->Phase == ETriggerMatchPhase::Countdown && Now >= State->PhaseEndsAt)
     {
@@ -308,6 +314,40 @@ void ATriggerCombatMode::Tick(float Dt)
         // Relative travel preserves the listening port used by connected clients.
         GetWorld()->ServerTravel(FString::Printf(TEXT("/Game/Game/Maps/Trigger_Menu?game=/Script/Study02.TriggerMenuMode?Bots=%d%s"),MatchBots,GetNetMode()==NM_ListenServer ? TEXT("?listen") : TEXT("")),false);
     }
+}
+
+AActor* ATriggerCombatMode::ChoosePlayerStart_Implementation(AController* Player)
+{
+    auto* Area = ATriggerCombatArea::Find(GetWorld());
+    if (!Area) return Super::ChoosePlayerStart_Implementation(Player);
+    const auto* PawnType = GetDefaultPawnClassForController(Player);
+    const auto* DefaultCharacter = PawnType ? Cast<ACharacter>(PawnType->GetDefaultObject()) : nullptr;
+    if (!DefaultCharacter) return Super::ChoosePlayerStart_Implementation(Player);
+    const auto* Capsule = DefaultCharacter->GetCapsuleComponent();
+    const auto Shape = FCollisionShape::MakeCapsule(Capsule->GetScaledCapsuleRadius(),Capsule->GetScaledCapsuleHalfHeight());
+    APlayerStart* Best = nullptr;
+    float BestScore = -FLT_MAX;
+    for (TActorIterator<APlayerStart> It(GetWorld()); It; ++It)
+    {
+        const FVector Position=It->GetActorLocation();
+        if (!It->ActorHasTag(TEXT("ArenaSpawn")) || !Area->ContainsLocation(Position)) continue;
+        if (GetWorld()->OverlapBlockingTestByProfile(Position,FQuat::Identity,TEXT("Pawn"),Shape)) continue;
+        float Nearest = 100000.f;
+        bool Exposed = false;
+        for (TActorIterator<ARifleViewCharacter> Enemy(GetWorld()); Enemy; ++Enemy)
+        {
+            if (Enemy->Health<=0 || !Enemy->GetController() || Enemy->GetController()==Player) continue;
+            const float Distance=FVector::Dist(Position,Enemy->GetActorLocation());
+            Nearest=FMath::Min(Nearest,Distance);
+            FCollisionQueryParams Query(SCENE_QUERY_STAT(ArenaSpawnSight),true,*Enemy);
+            FHitResult Hit;
+            if (Distance<8000 && !GetWorld()->LineTraceSingleByChannel(Hit,Enemy->GetPawnViewLocation(),Position,ECC_Visibility,Query)) Exposed=true;
+        }
+        const float Score=Nearest-(Exposed?6000.f:0.f)+FMath::FRandRange(0.f,150.f);
+        if (Score>BestScore) { BestScore=Score; Best=*It; }
+    }
+    // No clear capsule means retry later instead of spawning inside another player or wall.
+    return Best;
 }
 void ATriggerCombatMode::CheckMatchEnd()
 {

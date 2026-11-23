@@ -39,3 +39,7 @@ py D:/UnrealWorkspace/Study02/Tools/TestCombatNetwork.py
 `Tools/TestMatchLifecycle.py`는 2인 combat-mode PIE에서 사망/래그돌 복제, 리스폰 후 시체 유지/제거, 중복 킬 방지, 결과 복제, 경기 종료 후 피해 차단 및 로비 복귀를 검사한다. 실행용 테스트 맵의 GameMode만 임시로 `TriggerCombatMode`로 지정하고 저장하지 않는다. 설정된 목표 킬 수까지 반복 사망·리스폰을 검사한다. 기본 30킬 검사는 약 2분이며 `?KillLimit=2` 테스트 URL로 짧게 재검사할 수 있다. 결과는 `Saved/LANPrototype/match_lifecycle_test.json`에 기록한다.
 
 2026-11-23: Development Editor 빌드 및 `Trigger.Match.EndConditions` 자동 테스트 통과. 2인 PIE에서 래그돌·사망 복제, 3초 리스폰, 시체 유지/10초 제거, 중복 킬 방지, 실제 30킬 종료, 결과 킬/데스 복제, 종료 후 피해/리스폰 차단 17개 검사를 확인했다. 로비 복귀에서 발견한 listen/접속 포트 유실을 수정한 뒤 별도 게임 프로세스 두 개(17888 포트)로 시간 종료와 두 플레이어+봇의 동일 로비 복귀를 확인했다. 결과표 열 정렬도 실행 화면에서 확인했다. 별도 PC, 패키징, 패킷 손실은 미검증이다.
+
+## 전투 구역 및 스폰
+
+중앙 마을 경계, 4초 이탈 사망, 12곳 분산 스폰과 검증 방법은 [CombatArea.md](CombatArea.md)를 참고한다. 기존 네트워크 사격 테스트는 새 구역의 높이 안에서 실행하도록 테스트 위치를 조정했다.

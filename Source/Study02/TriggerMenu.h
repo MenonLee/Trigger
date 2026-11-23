@@ -108,11 +108,13 @@ public:
     virtual void BeginPlay() override;
     virtual void Tick(float Dt) override;
     void CheckMatchEnd();
+    virtual AActor* ChoosePlayerStart_Implementation(AController* Player) override;
     virtual void PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& Error) override;
 private:
     float MatchSeconds = 600;
     int32 MatchBots = 0;
     bool Returning = false;
+    UPROPERTY() TObjectPtr<class ATriggerCombatArea> CombatArea;
 };
 
 UCLASS()

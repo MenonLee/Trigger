@@ -2,6 +2,7 @@
 #include "RifleViewCharacter.h"
 #include "RifleKillFeed.h"
 #include "TriggerMatch.h"
+#include "TriggerMenuStyle.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerState.h"
 #include "Engine/Canvas.h"
@@ -77,6 +78,20 @@ void ARifleHUD::DrawHUD()
     ScoreX += Text(FString::Printf(TEXT("#%d   /   "), Rank), ScoreX, 90, 1.f, White);
     ScoreX += Text(FString::FromInt(Kills), ScoreX, 90, 1.f, Amber);
     Text(TEXT("KILLS"), ScoreX + 8, 90, 1.f, White);
+    if (Character->Health>0 && Character->OutOfBoundsDeadline>0 && Match)
+    {
+        const FLinearColor Warning(1.f,.3f,.16f);
+        Rect(W*.5f-300,H*.29f-10,600,112,FLinearColor(0,0,0,.55f));
+        FSlateFontInfo Font=TriggerMenuStyle::Font(FMath::Max(1,FMath::RoundToInt(22*Scale)),true);
+        FCanvasTextItem Message(FVector2D(X,H*.29f*Scale),FText::FromString(TEXT("전투 구역으로 복귀하세요")),Font,Warning);
+        // Canvas needs a runtime UFont even when glyphs come from the Slate composite font.
+        Message.Font=GEngine->GetMediumFont();
+        Message.bCentreX=true;
+        Message.EnableShadow(FLinearColor::Black,FVector2D(1,1));
+        Canvas->DrawItem(Message);
+        const int32 Seconds=FMath::Clamp(FMath::CeilToInt(Character->OutOfBoundsDeadline-Match->GetServerWorldTimeSeconds()),0,4);
+        Text(FString::FromInt(Seconds),W*.5f,H*.29f+44,1.8f,Warning,true);
+    }
 
     Rect(40, 32, 220, 220, FLinearColor(0, 0, 0, .22f));
     for (float CornerX : {40.f, 248.f})

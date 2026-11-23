@@ -26,6 +26,8 @@ public:
     UPROPERTY(ReplicatedUsing=OnRep_Health, BlueprintReadOnly, Category="Combat") float Health = 100.f;
     UPROPERTY(ReplicatedUsing=OnRep_Magazine, BlueprintReadOnly, Category="Combat") int32 MagazineAmmo = 30;
     UPROPERTY(Replicated, BlueprintReadOnly, Category="Combat") bool bReloading = false;
+    UPROPERTY(Replicated, BlueprintReadOnly, Category="Combat") float OutOfBoundsDeadline = 0;
+    void UpdateCombatArea(bool Inside);
 
     UFUNCTION(BlueprintCallable) void TogglePerspective();
     UPROPERTY(ReplicatedUsing=OnRep_Stance, BlueprintReadOnly) bool bAiming = false;

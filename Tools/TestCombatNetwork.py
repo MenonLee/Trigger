@@ -40,7 +40,7 @@ def arrange():
     # Above the map, with movement frozen so terrain and gravity cannot change the aim during assertions.
     for actor, x in [(host_pc.get_controlled_pawn(), 0), (guest_pc_on_server.get_controlled_pawn(), 600)]:
         actor.character_movement.set_movement_mode(unreal.MovementMode.MOVE_FLYING)
-        actor.set_actor_location(unreal.Vector(x, 0, 30000), False, True)
+        actor.set_actor_location(unreal.Vector(x, 0, 3000), False, True)
         actor.set_actor_rotation(unreal.Rotator(), True)
 
 def aim_at(pc, target):
@@ -87,7 +87,7 @@ def steps():
     wall.static_mesh_component.set_mobility(unreal.ComponentMobility.MOVABLE)
     wall.static_mesh_component.set_static_mesh(unreal.load_asset('/Engine/BasicShapes/Cube'))
     wall.static_mesh_component.set_collision_profile_name('BlockAll')
-    wall.set_actor_location(unreal.Vector(300, 0, 30000), False, True)
+    wall.set_actor_location(unreal.Vector(300, 0, 3000), False, True)
     wall.set_actor_rotation(unreal.Rotator(), True)
     wall.set_actor_scale3d(unreal.Vector(1, 8, 8))
     aim_at(client_pc, host)

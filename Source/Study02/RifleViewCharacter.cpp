@@ -6,6 +6,7 @@
 #include "TriggerMatch.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "GameFramework/PlayerState.h"
+#include "GameFramework/GameStateBase.h"
 #include "RifleImpactLibrary.h"
 #include "Animation/AnimMontage.h"
 #include "EnhancedInputSubsystems.h"
@@ -260,6 +261,7 @@ void ARifleViewCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
     DOREPLIFETIME(ARifleViewCharacter, Health);
     DOREPLIFETIME(ARifleViewCharacter, MagazineAmmo);
     DOREPLIFETIME(ARifleViewCharacter, bReloading);
+    DOREPLIFETIME_CONDITION(ARifleViewCharacter, OutOfBoundsDeadline, COND_OwnerOnly);
     DOREPLIFETIME_CONDITION(ARifleViewCharacter, bAiming, COND_SkipOwner);
     DOREPLIFETIME_CONDITION(ARifleViewCharacter, bSprinting, COND_SkipOwner);
 }
@@ -395,6 +397,7 @@ void ARifleViewCharacter::OnRep_Health()
 {
     if (Health > 0 || bDeathPresented) return;
     bDeathPresented = true;
+    OutOfBoundsDeadline = 0;
     DeathTime = GetWorld()->GetTimeSeconds();
     bAiming = bSprinting = false;
     GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -425,6 +428,20 @@ void ARifleViewCharacter::OnRep_Health()
             Player->ClientStopCameraShake(SprintShake, true);
             Player->ClientStopCameraShake(ShootShake, true);
         }
+}
+
+void ARifleViewCharacter::UpdateCombatArea(bool Inside)
+{
+    if (!HasAuthority()) return;
+    if (Inside || Health<=0 || !ATriggerMatchState::AllowsCombat(GetWorld()))
+    {
+        if (OutOfBoundsDeadline!=0) { OutOfBoundsDeadline=0; ForceNetUpdate(); }
+        return;
+    }
+    const float Now=GetWorld()->GetGameState()->GetServerWorldTimeSeconds();
+    if (OutOfBoundsDeadline==0) { OutOfBoundsDeadline=Now+4.f; ForceNetUpdate(); }
+    else if (Now>=OutOfBoundsDeadline)
+        UGameplayStatics::ApplyDamage(this,Health,nullptr,nullptr,UDamageType::StaticClass());
 }
 
 void ARifleViewCharacter::Respawn()

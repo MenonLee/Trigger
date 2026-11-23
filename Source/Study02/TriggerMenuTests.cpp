@@ -1,8 +1,20 @@
 #include "TriggerMenu.h"
 #include "TriggerMatch.h"
+#include "TriggerCombatArea.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTriggerAreaRules, "Trigger.Match.CombatArea", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTriggerAreaRules::RunTest(const FString&)
+{
+    const TArray<FVector2D> Area={{0,0},{100,0},{100,40},{40,40},{40,100},{0,100}};
+    TestTrue(TEXT("Interior"),ATriggerCombatArea::ContainsPolygon(Area,{20,20}));
+    TestTrue(TEXT("Boundary counts as inside"),ATriggerCombatArea::ContainsPolygon(Area,{0,40}));
+    TestFalse(TEXT("Outside"),ATriggerCombatArea::ContainsPolygon(Area,{-10,20}));
+    TestFalse(TEXT("Concave cutout is outside"),ATriggerCombatArea::ContainsPolygon(Area,{80,80}));
+    TestFalse(TEXT("Incomplete polygon is not a playable area"),ATriggerCombatArea::ContainsPolygon({{0,0}},{0,0}));
+    return true;
+}
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTriggerMatchRules, "Trigger.Match.EndConditions", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTriggerMatchRules::RunTest(const FString&)
 {
