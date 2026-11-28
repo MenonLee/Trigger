@@ -7,14 +7,21 @@ param(
     [ValidateRange(1,65535)]
     [int]$Port = 7777,
     [string]$EditorPath,
-    [switch]$Headless
+    [switch]$Headless,
+    [ValidateSet('Meetup','Combat')]
+    [string]$Map = 'Meetup',
+    [switch]$LowGraphics
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path $PSScriptRoot -Parent
 $project = Join-Path $projectRoot 'Study02.uproject'
-$mapPath = Join-Path $projectRoot 'Content\Game\Maps\Multiplayer_Meetup.umap'
-if (!(Test-Path -LiteralPath $project) -or !(Test-Path -LiteralPath $mapPath)) {
-    throw 'Extract the meetup files into your Trigger project first.'
+if (!(Test-Path -LiteralPath $project -PathType Leaf)) {
+    throw 'Place this script in the Tools folder of the Trigger project.'
+}
+$mapName = if ($Map -eq 'Combat') { 'PostApo_Rifle_Test' } else { 'Multiplayer_Meetup' }
+$mapPath = Join-Path $projectRoot "Content\Game\Maps\$mapName.umap"
+if (!(Test-Path -LiteralPath $mapPath -PathType Leaf)) {
+    throw "Map $mapName is missing. Sync the project and its Git LFS assets."
 }
 if (!$EditorPath) {
     $installs = @('D:\UE_5.7', 'D:\UnrealEngine\UE_5.7', (Join-Path $env:ProgramFiles 'Epic Games\UE_5.7'))
@@ -31,7 +38,11 @@ if (!$EditorPath -or !(Test-Path -LiteralPath $EditorPath -PathType Leaf)) {
 }
 if ($Mode -eq 'Host') {
     if ($Address) { throw 'Use -Address with Join only.' }
-    $destination = '/Game/Game/Maps/Multiplayer_Meetup?listen?Bots=0?MatchSeconds=3600'
+    $destination = if ($Map -eq 'Combat') {
+        "/Game/Game/Maps/${mapName}?game=/Script/Study02.TriggerCombatMode?listen?Bots=0"
+    } else {
+        "/Game/Game/Maps/${mapName}?listen?Bots=0?MatchSeconds=3600"
+    }
 } else {
     $ip = $null
     if (!$Address -or ![System.Net.IPAddress]::TryParse($Address, [ref]$ip) -or
@@ -50,7 +61,12 @@ if ($Headless) {
     $launchArgs += @('-nullrhi','-nosound','-unattended','-ExecCmds="t.MaxFPS 25"','-LogCmds="LogGameMode Verbose"')
     $proc = Start-Process -FilePath $EditorPath -ArgumentList $launchArgs -WindowStyle Hidden -PassThru
 } else {
-    $launchArgs += @('-windowed','-ResX=1024','-ResY=576')
+    if ($LowGraphics) {
+        $graphics = 'sg.ViewDistanceQuality 1,sg.ShadowQuality 0,sg.GlobalIlluminationQuality 0,sg.ReflectionQuality 0,sg.PostProcessQuality 0,sg.TextureQuality 0,sg.EffectsQuality 0,r.ScreenPercentage 75,t.MaxFPS 30'
+        $launchArgs += @('-windowed','-ResX=800','-ResY=450',('-ExecCmds="' + $graphics + '"'))
+    } else {
+        $launchArgs += @('-windowed','-ResX=1024','-ResY=576')
+    }
     $proc = Start-Process -FilePath $EditorPath -ArgumentList $launchArgs -PassThru
 }
 [pscustomobject]@{ Mode=$Mode; ProcessId=$proc.Id; Destination=$destination; Port=$Port; Log=$logPath }

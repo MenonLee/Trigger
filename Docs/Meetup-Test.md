@@ -1,8 +1,8 @@
-# TRIGGER 멀티플레이 만남 테스트
+# TRIGGER 멀티플레이 테스트
 
 UE 5.7의 같은 Trigger 프로젝트 빌드를 사용한다. ZIP으로 전달받았다면 `Study02.uproject`가 있는 폴더에 압축을 푼다. 각 PC에서 프로젝트를 한 번 열어 Study02Editor 모듈이 빌드되어 있어야 한다.
 
-## 언리얼 에디터에서 바로 실행
+## 만남 테스트 맵을 에디터에서 실행
 
 콘텐츠 브라우저에서 `/Game/Game/Maps/Multiplayer_Meetup`을 연다. Play 옵션에서 플레이어 수를 3, Net Mode를 **Play As Listen Server**, 플레이 방식을 **New Editor Window (PIE)**로 설정하고 실행한다. 흰 바닥 중앙에 플레이어가 약 5m 간격으로 모인다. 한 창에서 이동하거나 점프하면 다른 창에서 상대 캐릭터의 움직임을 확인할 수 있다.
 
@@ -35,3 +35,16 @@ UE 5.7의 같은 Trigger 프로젝트 빌드를 사용한다. ZIP으로 전달�
 3. 한 참가자가 게임 창을 닫고 같은 주소로 다시 접속해 주변에 나타나는지 확인한다.
 
 방장 창을 닫으면 세션이 종료된다. 실행별 로그는 `Saved/Logs/Meetup`에 남는다. 일반 전투 맵 대신 이 테스트 맵을 열 때만 모임용 시작 지점이 적용된다.
+
+## 실제 전투 맵에서 3인 테스트
+
+`-Map Combat`을 붙이면 방장이 `PostApo_Rifle_Test`에서 일반 경기 규칙으로 방을 연다. 봇은 0명으로 설정하며, 플레이어는 전투 맵의 분산 스폰 지점에서 시작한다.
+
+같은 PC에서 세 창을 띄우려면 먼저 방장 명령을 실행한다. 전투 맵이 보이면 두 번째 명령을 두 번 실행해 참가자 두 명을 접속시킨다.
+
+```powershell
+.\Tools\Start-Meetup.ps1 -Mode Host -Map Combat -Port 17777 -LowGraphics
+.\Tools\Start-Meetup.ps1 -Mode Join -Map Combat -Address 127.0.0.1 -Port 17777 -LowGraphics
+```
+
+각자 PC에서 접속할 때는 위 접속 안내대로 방장 주소를 사용한다. `-LowGraphics`는 한 PC에서 여러 창을 띄울 때 렌더링 부하를 줄이는 옵션이다.
