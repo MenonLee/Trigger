@@ -16,20 +16,61 @@
 #include "Styling/CoreStyle.h"
 #include "Kismet/KismetSystemLibrary.h"
 
-static const FLinearColor Ivory(.9f,.86f,.77f), Amber(.9f,.53f,.17f);
+#include "Brushes/SlateImageBrush.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Rendering/SlateRenderer.h"
+#include "Styling/SlateStyle.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Layout/SScaleBox.h"
+#include "Widgets/Layout/SScrollBox.h"
+
+static const FSlateBrush* Art(const TCHAR* Name)
+{
+    static const TSharedRef<FSlateStyleSet> Style = []
+    {
+        auto Set = MakeShared<FSlateStyleSet>("GoldenRadio");
+        const FString Root = FPaths::ProjectContentDir() / TEXT("Slate/GoldenRadio");
+        for (const TCHAR* Key : {TEXT("BG_Title"), TEXT("BG_Rooms"), TEXT("BG_Lobby"), TEXT("Title_Wordmark"),
+             TEXT("Menu_Wordmark"), TEXT("Lobby_Wordmark"), TEXT("Reticle"), TEXT("Post_Apo"), TEXT("Player"),
+             TEXT("Bot_Remove"), TEXT("Add"), TEXT("Back"), TEXT("Refresh"), TEXT("Leave"), TEXT("Play"),
+             TEXT("Title_Focus"), TEXT("Neutral"), TEXT("Selected_Amber"), TEXT("Selected_Blue"), TEXT("Divider")})
+        {
+            const FString Path = Root / (FString(Key) + TEXT(".png"));
+            Set->Set(Key, new FSlateImageBrush(Path, FVector2D(64,64)));
+        }
+        FSlateApplication::Get().GetRenderer()->LoadStyleResources(*Set);
+        return Set;
+    }();
+    return Style->GetBrush(Name);
+}
+static const FButtonStyle& SelectedRoomStyle()
+{
+    static const FButtonStyle Style=FButtonStyle(TriggerMenuStyle::Button())
+        .SetNormal(*Art(TEXT("Selected_Blue"))).SetHovered(*Art(TEXT("Selected_Blue")));
+    return Style;
+}
+static TSharedRef<SWidget> Picture(const TCHAR* Name, float Width, float Height)
+{
+    return SNew(SBox).WidthOverride(Width).HeightOverride(Height)
+        [SNew(SImage).Image(Art(Name)).Visibility(EVisibility::HitTestInvisible)];
+}
+static const FLinearColor Ivory(.95f,.95f,.94f), Amber(.9f,.53f,.17f);
 static TSharedRef<STextBlock> Label(const FString& Text, int32 Size=18, FLinearColor Color=Ivory)
 {
-    return SNew(STextBlock).Text(FText::FromString(Text)).Font(TriggerMenuStyle::Font(Size)).ColorAndOpacity(Color)
+    return SNew(STextBlock).Text(FText::FromString(Text)).Font(TriggerMenuStyle::MenuFont(Size)).ColorAndOpacity(Color)
         .ShadowOffset(FVector2D(1,1)).ShadowColorAndOpacity(FLinearColor(0,0,0,.55f));
 }
-static TSharedRef<SWidget> Button(const FString& Text, TFunction<void()> Action, bool Enabled=true, int32 Size=18)
+static TSharedRef<SWidget> Button(const FString& Text, TFunction<void()> Action, bool Enabled=true, int32 Size=16, const TCHAR* Icon=nullptr)
 {
+    TSharedRef<SHorizontalBox> Content = SNew(SHorizontalBox);
+    if (Icon) Content->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,9,0)[Picture(Icon,18,18)];
+    Content->AddSlot().AutoWidth().VAlign(VAlign_Center)[Label(Text,Size)];
     return SNew(SButton).ButtonStyle(&TriggerMenuStyle::Button()).HAlign(HAlign_Left).ContentPadding(FMargin(14,10)).IsEnabled(Enabled)
-        .OnClicked_Lambda([Action] { Action(); return FReply::Handled(); })[Label(Text,Size)];
+        .OnClicked_Lambda([Action] { Action(); return FReply::Handled(); })[Content];
 }
 static TSharedRef<SWidget> Line()
 {
-    return SNew(SBox).HeightOverride(1)[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(.55f,.52f,.46f,.4f))];
+    return SNew(SBox).HeightOverride(1)[SNew(SImage).Image(Art(TEXT("Divider")))];
 }
 void STriggerMenu::Construct(const FArguments&, ATriggerMenuController* Owner) { PC=Owner; Build(); }
 FReply STriggerMenu::OnKeyDown(const FGeometry&, const FKeyEvent& Event)
@@ -51,62 +92,69 @@ void STriggerMenu::Build()
     TSharedPtr<SVerticalBox> Body;
     TSharedPtr<SHorizontalBox> Footer;
     TSharedPtr<SVerticalBox> Root;
-    ChildSlot[
-        SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-        .BorderBackgroundColor(FLinearColor(0,0,0,Page==0 || Page==2 ? .18f : .5f)).Padding(FMargin(72,44))[
+    const bool Title = Page==0;
+    const bool Lobby = Page==2;
+    const TCHAR* Background = Title || Page==5 ? TEXT("BG_Title") : Lobby ? TEXT("BG_Lobby") : TEXT("BG_Rooms");
+    TSharedRef<SOverlay> Layers = SNew(SOverlay).Clipping(EWidgetClipping::ClipToBounds);
+    ChildSlot[Layers];
+    Layers->AddSlot()[SNew(SScaleBox).Stretch(EStretch::ScaleToFill)
+        [Picture(Background,1440,810)]];
+    TSharedRef<SOverlay> Brand = SNew(SOverlay);
+    if (Lobby) Brand->AddSlot().HAlign(HAlign_Center)[Picture(TEXT("Reticle"),78,78)];
+    Brand->AddSlot().VAlign(VAlign_Center)[Title ? Picture(TEXT("Post_Apo"),132,24) :
+        Picture(Lobby ? TEXT("Lobby_Wordmark") : TEXT("Menu_Wordmark"),184,30)];
+    Layers->AddSlot()[SNew(SScaleBox).Stretch(EStretch::ScaleToFit)[SNew(SBox).WidthOverride(1440).HeightOverride(810)
+        [SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("NoBorder")).Padding(FMargin(64,36))[
             SAssignNew(Root,SVerticalBox)
-            +SVerticalBox::Slot().AutoHeight()[
-                SNew(SHorizontalBox)
-                +SHorizontalBox::Slot().FillWidth(1)[Label(Page==0 ? TEXT("") : Page==2 ? TEXT("TRIGGER   |   플레이 대기실") : TEXT("TRIGGER   |   멀티플레이"),22)]
-                +SHorizontalBox::Slot().AutoWidth()[Label(TEXT("LAN   /   PROTOTYPE"),14)]
-            ]
+            +SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left)[Brand]
             +SVerticalBox::Slot().FillHeight(1).Padding(0,46)[SAssignNew(Body,SVerticalBox)]
-            +SVerticalBox::Slot().AutoHeight().Padding(0,10)[SNew(STextBlock).Font(TriggerMenuStyle::Font(14)).ColorAndOpacity(Amber)
+            +SVerticalBox::Slot().AutoHeight().Padding(0,10)[SNew(STextBlock).Font(TriggerMenuStyle::MenuFont(14)).ColorAndOpacity(Amber)
                 .Text_Lambda([Weak=PC] { return FText::FromString(Weak.IsValid() ? Weak->GetGameInstance()->GetSubsystem<UTriggerSessions>()->Status : FString()); })]
-            +SVerticalBox::Slot().AutoHeight()[Line()]
             +SVerticalBox::Slot().AutoHeight().Padding(0,12,0,0)[SAssignNew(Footer,SHorizontalBox)]
-        ]
-    ];
+        ]]]];
     const auto Weak=PC;
     auto Navigate=[Weak](int32 P) { if(Weak.IsValid()) Weak->ShowPage(P); };
     if (Page==0)
     {
         TSharedPtr<SVerticalBox> Choices;
-        Body->AddSlot().FillHeight(1).VAlign(VAlign_Center)[SNew(SHorizontalBox)
-            +SHorizontalBox::Slot().FillWidth(.36f).Padding(60,0,0,0)[SAssignNew(Choices,SVerticalBox)]
-            +SHorizontalBox::Slot().FillWidth(.64f)[SNew(SSpacer)]];
-        Choices->AddSlot().AutoHeight().Padding(0,0,0,8)[Label(TEXT("TRIGGER"),64)];
-        Choices->AddSlot().AutoHeight().Padding(0,0,0,72)[Label(TEXT("P O S T   A P O"),16)];
-        Choices->AddSlot().AutoHeight()[SNew(SHorizontalBox)
-            +SHorizontalBox::Slot().AutoWidth().Padding(0,14,14,14)[SNew(SBox).WidthOverride(4)[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(Amber)]]
-            +SHorizontalBox::Slot().FillWidth(1)[Button(TEXT("멀티플레이    →"),[Weak]{if(Weak.IsValid())Weak->MenuAction(TEXT("browse"));},true,24)]];
-        Choices->AddSlot().AutoHeight().Padding(0,14)[Line()];
-        Choices->AddSlot().AutoHeight().Padding(0,6)[Button(TEXT("설정"),[Navigate]{Navigate(5);},true,24)];
-        Choices->AddSlot().AutoHeight().Padding(0,14)[Line()];
-        Choices->AddSlot().AutoHeight().Padding(0,6)[Button(TEXT("게임 종료"),[Weak]{if(Weak.IsValid()) UKismetSystemLibrary::QuitGame(Weak.Get(),Weak.Get(),EQuitPreference::Quit,false);},true,24)];
-        Footer->AddSlot().FillWidth(1)[Label(TEXT("개인전 · LAN 멀티플레이"),14)];
-        Footer->AddSlot().AutoWidth()[Label(TEXT("v0.1"),14)];
+        Body->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0,64,0,54)[Picture(TEXT("Title_Wordmark"),352,54)];
+        Body->AddSlot().AutoHeight().HAlign(HAlign_Left)[SNew(SBox).WidthOverride(282)[SAssignNew(Choices,SVerticalBox)]];
+        static const FButtonStyle TitleStyle=FButtonStyle(TriggerMenuStyle::Button())
+            .SetHovered(*Art(TEXT("Title_Focus"))).SetPressed(*Art(TEXT("Selected_Amber")));
+        auto AddChoice=[&Choices](const TCHAR* Caption, TFunction<void()> Action)
+        {
+            Choices->AddSlot().AutoHeight().Padding(0,3)[SNew(SButton).ButtonStyle(&TitleStyle)
+                .HAlign(HAlign_Left).ContentPadding(FMargin(24,9))
+                .OnClicked_Lambda([Action]{Action();return FReply::Handled();})[Label(Caption,20)]];
+        };
+        AddChoice(TEXT("멀티플레이"),[Weak]{if(Weak.IsValid())Weak->MenuAction(TEXT("browse"));});
+        AddChoice(TEXT("설정"),[Navigate]{Navigate(5);});
+        AddChoice(TEXT("게임 종료"),[Weak]{if(Weak.IsValid())UKismetSystemLibrary::QuitGame(Weak.Get(),Weak.Get(),EQuitPreference::Quit,false);});
         return;
     }
     Footer->AddSlot().AutoWidth()[Button(Page==2 ? TEXT("방 나가기") : TEXT("뒤로"),[Weak,Navigate,Page]
-    {if(Page==2 && Weak.IsValid()) Weak->GetGameInstance()->GetSubsystem<UTriggerSessions>()->Leave(); else Navigate(Page>=3 && Page!=5 ? 1 : 0);})];
+    {if(Page==2 && Weak.IsValid()) Weak->GetGameInstance()->GetSubsystem<UTriggerSessions>()->Leave(); else Navigate(Page>=3 && Page!=5 ? 1 : 0);},true,16,Page==2 ? TEXT("Leave") : TEXT("Back"))];
     Footer->AddSlot().FillWidth(1)[SNew(SSpacer)];
     if (Page==1)
     {
-        Body->AddSlot().AutoHeight().Padding(0,0,0,20)[SNew(SHorizontalBox)
+        TSharedPtr<SVerticalBox> Table;
+        Body->AddSlot().FillHeight(1).HAlign(HAlign_Center).VAlign(VAlign_Center)[
+            SNew(SBox).WidthOverride(1040).HeightOverride(360)[SNew(SBorder)
+            .BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0,0,0,.68f))
+            .Padding(FMargin(32,24))[SAssignNew(Table,SVerticalBox)]]];
+        Table->AddSlot().AutoHeight().Padding(0,0,0,20)[SNew(SHorizontalBox)
             +SHorizontalBox::Slot().FillWidth(1)[Label(TEXT("방 목록"),32)]
             +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,12,0)[Label(TEXT("닉네임"),16)]
             +SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(200)[SNew(SEditableTextBox).Style(&TriggerMenuStyle::Input()).Text(FText::FromString(Session->Nickname))
                 .OnTextCommitted_Lambda([Weak](const FText& T,ETextCommit::Type){if(Weak.IsValid()) { auto* S=Weak->GetGameInstance()->GetSubsystem<UTriggerSessions>(); S->Nickname=UTriggerSessions::CleanName(T.ToString(),TEXT("PLAYER")); }})]]
-            +SHorizontalBox::Slot().AutoWidth().Padding(12,0,0,0)[Button(TEXT("새로고침"),[Weak]{if(Weak.IsValid())Weak->GetGameInstance()->GetSubsystem<UTriggerSessions>()->Search();})]];
-        Body->AddSlot().AutoHeight()[SNew(SHorizontalBox)
+            +SHorizontalBox::Slot().AutoWidth().Padding(12,0,0,0)[Button(TEXT("새로고침"),[Weak]{if(Weak.IsValid())Weak->GetGameInstance()->GetSubsystem<UTriggerSessions>()->Search();},true,16,TEXT("Refresh"))]];
+        Table->AddSlot().AutoHeight()[SNew(SHorizontalBox)
             +SHorizontalBox::Slot().FillWidth(.43f)[Label(TEXT("방 이름"),16)]
             +SHorizontalBox::Slot().FillWidth(.25f)[Label(TEXT("맵"),16)]
             +SHorizontalBox::Slot().FillWidth(.12f)[Label(TEXT("인원"),16)]
             +SHorizontalBox::Slot().FillWidth(.2f)[Label(TEXT("상태"),16)]];
-        Body->AddSlot().AutoHeight().Padding(0,14)[Line()];
-        Body->AddSlot().FillHeight(1)[SAssignNew(Rows,SVerticalBox)];
-        Body->AddSlot().AutoHeight()[Label(TEXT("POST APO   /   개인전"),16)];
+        Table->AddSlot().AutoHeight().Padding(0,14)[Line()];
+        Table->AddSlot().FillHeight(1)[SNew(SScrollBox)+SScrollBox::Slot()[SAssignNew(Rows,SVerticalBox)]];
         Footer->AddSlot().AutoWidth().Padding(8,0)[Button(TEXT("IP 직접 연결"),[Navigate]{Navigate(4);})];
         Footer->AddSlot().AutoWidth().Padding(8,0)[Button(TEXT("방 만들기"),[Navigate]{Navigate(3);})];
         Footer->AddSlot().AutoWidth()[SNew(SButton).ButtonStyle(&TriggerMenuStyle::Button(true)).ContentPadding(FMargin(28,12))
@@ -116,32 +164,39 @@ void STriggerMenu::Build()
     else if (Page==2)
     {
         TSharedPtr<SVerticalBox> Panel;
-        Body->AddSlot().FillHeight(1)[SNew(SHorizontalBox)
-            +SHorizontalBox::Slot().FillWidth(.47f)[SNew(SSpacer)]
-            +SHorizontalBox::Slot().FillWidth(.53f)[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-                .BorderBackgroundColor(FLinearColor(0,0,0,.12f)).Padding(24)[SAssignNew(Panel,SVerticalBox)]]];
-        Panel->AddSlot().AutoHeight().Padding(0,0,0,18)[SNew(STextBlock).Font(TriggerMenuStyle::Font(26)).ColorAndOpacity(Ivory)
+        Body->AddSlot().FillHeight(1)[SAssignNew(Panel,SVerticalBox)];
+        Panel->AddSlot().AutoHeight()[SNew(STextBlock).Font(TriggerMenuStyle::MenuFont(30)).ColorAndOpacity(Ivory)
             .Text_Lambda([Weak]{auto* S=Weak.IsValid()?Weak->GetWorld()->GetGameState<ATriggerLobbyState>():nullptr;return FText::FromString(S?S->RoomName:TEXT("연결 중..."));})];
-        Panel->AddSlot().AutoHeight()[Line()];
-        Panel->AddSlot().FillHeight(1).Padding(0,12)[SAssignNew(Rows,SVerticalBox)];
-        Panel->AddSlot().AutoHeight()[Label(TEXT("POST APO   /   개인전"),16)];
-        Panel->AddSlot().AutoHeight().Padding(0,12,0,0)[SNew(STextBlock).Font(TriggerMenuStyle::Font(14)).ColorAndOpacity(Amber)
+        Panel->AddSlot().AutoHeight()[SNew(STextBlock).Font(TriggerMenuStyle::MenuFont(17)).ColorAndOpacity(Ivory)
+            .Text_Lambda([Weak]{auto* S=Weak.IsValid()?Weak->GetWorld()->GetGameState<ATriggerLobbyState>():nullptr;
+                return FText::FromString(FString::Printf(TEXT("대기실    %d / 6"),S?S->PlayerArray.Num()+S->Bots:0));})];
+        Panel->AddSlot().FillHeight(1).VAlign(VAlign_Center).Padding(65,0)[SAssignNew(Rows,SVerticalBox)];
+        Panel->AddSlot().AutoHeight().Padding(0,12,0,0)[SNew(STextBlock).Font(TriggerMenuStyle::MenuFont(14)).ColorAndOpacity(Amber)
             .Text_Lambda([Weak]{auto* S=Weak.IsValid()?Weak->GetWorld()->GetGameState<ATriggerLobbyState>():nullptr;
                 return FText::FromString(S && S->Starting ? TEXT("전장으로 이동 중...") : S && S->CanStart() ? TEXT("모든 플레이어 준비 완료") : TEXT("2명 이상 참가하고 모두 준비하면 시작할 수 있습니다."));})];
+        Footer->AddSlot().AutoWidth().VAlign(VAlign_Center)[Label(TEXT("개인전  ·  30킬 / 10분"),16)];
+        Footer->AddSlot().FillWidth(1)[SNew(SSpacer)];
         Footer->AddSlot().AutoWidth()[SNew(SButton).ButtonStyle(&TriggerMenuStyle::Button(true)).ContentPadding(FMargin(28,12))
             .IsEnabled_Lambda([Weak]{auto* P=Weak.IsValid()?Weak->GetPlayerState<ATriggerPlayerState>():nullptr;auto* S=Weak.IsValid()?Weak->GetWorld()->GetGameState<ATriggerLobbyState>():nullptr;return P && S && !S->Starting && (!P->Host || S->CanStart());})
             .OnClicked_Lambda([Weak]{if(Weak.IsValid()){auto* P=Weak->GetPlayerState<ATriggerPlayerState>();if(P && P->Host)Weak->ServerStart();else Weak->ServerReady();}return FReply::Handled();})[
-                SNew(STextBlock).Font(TriggerMenuStyle::Font(18)).ColorAndOpacity(Amber)
-                .Text_Lambda([Weak]{auto* P=Weak.IsValid()?Weak->GetPlayerState<ATriggerPlayerState>():nullptr;return FText::FromString(P && P->Host?TEXT("게임 시작  →"):P && P->Ready?TEXT("준비 취소"):TEXT("준비"));})]];
+                SNew(SHorizontalBox)
+                +SHorizontalBox::Slot().AutoWidth().Padding(0,0,9,0).VAlign(VAlign_Center)[Picture(TEXT("Play"),16,16)]
+                +SHorizontalBox::Slot().AutoWidth()[SNew(STextBlock).Font(TriggerMenuStyle::MenuFont(18)).ColorAndOpacity(Amber)
+                .Text_Lambda([Weak]{auto* P=Weak.IsValid()?Weak->GetPlayerState<ATriggerPlayerState>():nullptr;return FText::FromString(P && P->Host?TEXT("게임 시작"):P && P->Ready?TEXT("준비 취소"):TEXT("준비"));})]]];
     }
     else if (Page==3 || Page==4)
     {
-        Body->AddSlot().AutoHeight().Padding(0,30)[Label(Page==3?TEXT("방 만들기"):TEXT("IP 직접 연결"),32)];
-        Body->AddSlot().AutoHeight().Padding(0,12)[Label(Page==3?TEXT("방 이름"):TEXT("방장 IPv4 주소 · 기본 포트 7777"),18)];
-        Body->AddSlot().AutoHeight()[SNew(SBox).WidthOverride(480).HAlign(HAlign_Left)[SAssignNew(Entry,SEditableTextBox).Style(&TriggerMenuStyle::Input())
-            .MinDesiredWidth(460).Font(TriggerMenuStyle::Font(20)).Text(FText::FromString(Page==3?Session->RoomName:TEXT("127.0.0.1:7777")))]];
-        Body->AddSlot().AutoHeight().Padding(0,28)[Label(Page==3?TEXT("POST APO · 개인전 · 최대 6명\n봇은 방에 입장한 후 빈자리에 추가할 수 있습니다."):TEXT("같은 LAN 또는 가상 LAN에서 방장의 주소로 연결합니다."),16)];
-        Footer->AddSlot().AutoWidth()[SNew(SButton).ButtonStyle(&TriggerMenuStyle::Button(true)).ContentPadding(FMargin(28,12)).IsEnabled_Lambda([Weak]{return Weak.IsValid() && !Weak->GetGameInstance()->GetSubsystem<UTriggerSessions>()->Busy;})
+        TSharedPtr<SVerticalBox> Form;
+        Body->AddSlot().FillHeight(1).VAlign(VAlign_Center).HAlign(HAlign_Center)[
+            SNew(SBox).WidthOverride(540)[SNew(SBorder)
+            .BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0,0,0,.79f))
+            .Padding(FMargin(34,28))[SAssignNew(Form,SVerticalBox)]]];
+        Form->AddSlot().AutoHeight().Padding(0,0,0,18)[Label(Page==3?TEXT("방 만들기"):TEXT("IP 직접 연결"),32)];
+        Form->AddSlot().AutoHeight().Padding(0,6)[Label(Page==3?TEXT("방 이름"):TEXT("방장 IPv4 주소 · 기본 포트 7777"),18)];
+        Form->AddSlot().AutoHeight()[SNew(SBox)[SAssignNew(Entry,SEditableTextBox).Style(&TriggerMenuStyle::Input())
+            .Font(TriggerMenuStyle::MenuFont(20)).Text(FText::FromString(Page==3?Session->RoomName:TEXT("127.0.0.1:7777")))]];
+        Form->AddSlot().AutoHeight().Padding(0,28)[Label(Page==3?TEXT("POST APO   /   개인전   /   최대 6명"):TEXT("같은 LAN 또는 가상 LAN에서 방장의 주소로 연결합니다."),16)];
+        Form->AddSlot().AutoHeight().HAlign(HAlign_Right)[SNew(SButton).ButtonStyle(&TriggerMenuStyle::Button(true)).ContentPadding(FMargin(28,12)).IsEnabled_Lambda([Weak]{return Weak.IsValid() && !Weak->GetGameInstance()->GetSubsystem<UTriggerSessions>()->Busy;})
             .OnClicked_Lambda([this,Weak,Page]{if(Weak.IsValid()&&Entry){auto* S=Weak->GetGameInstance()->GetSubsystem<UTriggerSessions>();if(Page==3)S->Host(Entry->GetText().ToString());else S->Direct(Entry->GetText().ToString());}return FReply::Handled();})[Label(Page==3?TEXT("방 생성  →"):TEXT("연결  →"),18,Amber)]];
     }
     else if (Page==5)
@@ -185,7 +240,7 @@ void STriggerMenu::Refresh()
             R.Session.SessionSettings.Get(FName(TEXT("BOTS")),Bots);
             R.Session.SessionSettings.Get(FName(TEXT("PLAYING")),Playing);
             const int32 Count=6-R.Session.NumOpenPublicConnections+Bots;
-            Rows->AddSlot().AutoHeight().Padding(0,2)[SNew(SButton).ButtonStyle(&TriggerMenuStyle::Button()).ContentPadding(FMargin(12,16)).IsEnabled(!Playing && Count<6)
+            Rows->AddSlot().AutoHeight().Padding(0,2)[SNew(SButton).ButtonStyle(Selected==I ? &SelectedRoomStyle() : &TriggerMenuStyle::Button()).ContentPadding(FMargin(12,8)).IsEnabled(!Playing && Count<6)
 
                 .OnClicked_Lambda([this,I]{Selected=I;Signature.Empty();return FReply::Handled();})[
                     SNew(SHorizontalBox)
@@ -200,29 +255,41 @@ void STriggerMenu::Refresh()
     else if(PC->Page==2)
     {
         auto* S=PC->GetWorld()->GetGameState<ATriggerLobbyState>();if(!S)return;
-        Current=FString::FromInt(S->Bots);
+        const auto* Local=PC->GetPlayerState<ATriggerPlayerState>();
+        const bool Host=Local && Local->Host;
+        Current=FString::Printf(TEXT("%d/%d/%d/"),S->Bots,S->Starting,Host);
         for(const APlayerState* P:S->PlayerArray) {Current+=P->GetPlayerName(); if(const auto* PS=Cast<ATriggerPlayerState>(P))Current+=FString::FromInt(PS->Ready)+FString::FromInt(PS->Host);}
         if(Current==Signature)return;
         Signature=Current;Rows->ClearChildren();
-        const auto* Local=PC->GetPlayerState<ATriggerPlayerState>();
-        bool Host=Local && Local->Host;
-        int32 Index=1;
+        int32 Index=0;
+        TSharedPtr<SHorizontalBox> Strip;
+        auto AddSlot = [&](const TCHAR* Frame, TSharedRef<SWidget> Content)
+        {
+            if (Index%3==0) Rows->AddSlot().AutoHeight().Padding(0,10)[SAssignNew(Strip,SHorizontalBox)];
+            Strip->AddSlot().FillWidth(1).Padding(10,0)[SNew(SBox).HeightOverride(52)
+                [SNew(SOverlay)
+                +SOverlay::Slot()[SNew(SImage).Image(Art(Frame)).Visibility(EVisibility::HitTestInvisible)]
+                +SOverlay::Slot().VAlign(VAlign_Center).Padding(12,0)[Content]]];
+            ++Index;
+        };
         for(const APlayerState* P:S->PlayerArray)
         {
             const auto* PS=Cast<ATriggerPlayerState>(P);
-            Rows->AddSlot().AutoHeight().Padding(0,14)[SNew(SHorizontalBox)
-                +SHorizontalBox::Slot().FillWidth(1)[Label(FString::Printf(TEXT("%02d   %s%s"),Index++,*P->GetPlayerName(),PS&&PS->Host?TEXT("  [방장]"):TEXT("")),17,PS&&PS->Host?Amber:Ivory)]
-                +SHorizontalBox::Slot().AutoWidth()[Label(PS&&PS->Ready?TEXT("준비 완료"):TEXT("대기"),16)]];
-            Rows->AddSlot().AutoHeight()[Line()];
+            const bool IsHost=PS && PS->Host;
+            const bool Ready=PS && PS->Ready;
+            AddSlot(IsHost?TEXT("Selected_Amber"):TEXT("Neutral"), SNew(SHorizontalBox)
+                +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(5,0,9,0)[Picture(TEXT("Player"),20,20)]
+                +SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[SNew(STextBlock)
+                    .Font(TriggerMenuStyle::MenuFont(17)).ColorAndOpacity(Ivory).OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+                    .Text(FText::FromString(P->GetPlayerName()))]
+                +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Label(IsHost?TEXT("방장"):Ready?TEXT("준비 완료"):TEXT("대기"),
+                    16,IsHost?Amber:Ready?FLinearColor(.4f,.9f,.36f):Ivory)]);
         }
         const auto Weak=PC;
         for(int32 I=0;I<S->Bots;++I)
-            Rows->AddSlot().AutoHeight().Padding(0,5)[SNew(SHorizontalBox)
-                +SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Label(FString::Printf(TEXT("%02d   BOT_%02d"),Index++,I+1),17)]
-                +SHorizontalBox::Slot().AutoWidth()[Button(TEXT("제거"),[Weak]{if(Weak.IsValid())Weak->ServerBots(-1);},Host)]];
-        for(;Index<=6;++Index)
-            Rows->AddSlot().AutoHeight().Padding(0,5)[SNew(SHorizontalBox)
-                +SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Label(FString::Printf(TEXT("%02d   빈 슬롯"),Index),17,FLinearColor(.64f,.62f,.57f))]
-                +SHorizontalBox::Slot().AutoWidth()[Button(TEXT("+ 봇 추가"),[Weak]{if(Weak.IsValid())Weak->ServerBots(1);},Host)]];
+            AddSlot(TEXT("Neutral"),Button(FString::Printf(TEXT("BOT_%02d  ·  제거"),I+1),
+                [Weak]{if(Weak.IsValid())Weak->ServerBots(-1);},Host && !S->Starting,16,TEXT("Bot_Remove")));
+        while(Index<6)
+            AddSlot(TEXT("Neutral"),Button(TEXT("봇 추가"),[Weak]{if(Weak.IsValid())Weak->ServerBots(1);},Host && !S->Starting,16,TEXT("Add")));
     }
 }

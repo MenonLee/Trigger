@@ -14,6 +14,8 @@ public class Study02 : ModuleRules
 		DynamicallyLoadedModuleNames.Add("OnlineSubsystemNull");
 		RuntimeDependencies.Add("$(ProjectDir)/Content/Slate/Fonts/*", StagedFileType.UFS);
 
+		RuntimeDependencies.Add("$(ProjectDir)/Content/Slate/GoldenRadio/*.png", StagedFileType.UFS);
+
 		// Uncomment if you are using Slate UI
 		// PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });
 		

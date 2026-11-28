@@ -102,25 +102,6 @@ void ATriggerMenuController::BeginPlay()
     OldFrameLimit = GEngine->GetGameUserSettings()->GetFrameRateLimit();
     GEngine->GetGameUserSettings()->SetFrameRateLimit(60);
     GEngine->GetGameUserSettings()->ApplyNonResolutionSettings();
-    MenuCamera = GetWorld()->SpawnActor<ACameraActor>();
-    MenuCamera->GetCameraComponent()->SetFieldOfView(65);
-    MenuCamera->GetCameraComponent()->SetConstraintAspectRatio(false);
-    SetViewTarget(MenuCamera);
-    FVector PreviewPosition(8618,4458,346);
-    FRotator PreviewRotation(0,0,0);
-    for (TActorIterator<AActor> It(GetWorld()); It; ++It)
-        if (It->ActorHasTag(TEXT("MenuPreview"))) { PreviewPosition=It->GetActorLocation(); PreviewRotation=It->GetActorRotation(); break; }
-    auto* PawnClass = LoadClass<ARifleViewCharacter>(nullptr, TEXT("/Game/Assets/Weapons/Rifle/Blueprints/BP_DemoCharacter.BP_DemoCharacter_C"));
-    FActorSpawnParameters Spawn;
-    Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-    Preview = GetWorld()->SpawnActor<ARifleViewCharacter>(PawnClass, PreviewPosition, PreviewRotation, Spawn);
-    if (Preview)
-    {
-        Preview->SetReplicates(false);
-        Preview->SetActorEnableCollision(false);
-        Preview->GetCharacterMovement()->DisableMovement();
-        Preview->GetMesh()->SetOwnerNoSee(false);
-    }
     SAssignNew(Menu, STriggerMenu, this);
     GetWorld()->GetGameViewport()->AddViewportWidgetContent(Menu.ToSharedRef(), 100);
     FInputModeUIOnly Input;
@@ -146,26 +127,11 @@ void ATriggerMenuController::EndPlay(const EEndPlayReason::Type Reason)
 void ATriggerMenuController::ShowPage(int32 NewPage)
 {
     Page = NewPage;
-    const FName Tag = Page == 0 ? TEXT("MenuOverview") : Page == 2 ? TEXT("MenuLobby") : TEXT("MenuBrowser");
-    for (TActorIterator<ACameraActor> It(GetWorld()); It; ++It)
-        if (It->ActorHasTag(Tag)) { CameraBase=It->GetActorTransform(); MenuCamera->GetCameraComponent()->SetFieldOfView(It->GetCameraComponent()->FieldOfView); break; }
-    if (Preview) Preview->SetActorHiddenInGame(Page != 2);
-    for (TActorIterator<AActor> It(GetWorld()); It; ++It)
-    {
-        if (It->ActorHasTag(TEXT("MenuBrowserSet"))) It->SetActorHiddenInGame(Page==0 || Page==2);
-        if (It->ActorHasTag(TEXT("MenuLobbySet"))) It->SetActorHiddenInGame(Page!=2);
-    }
-    if (PlayerCameraManager) PlayerCameraManager->StartCameraFade(.8f,0,.35f,FLinearColor::Black,false,false);
     Rebuild();
 }
 void ATriggerMenuController::Tick(float Dt)
 {
     Super::Tick(Dt);
-    if (!IsLocalController() || !MenuCamera) return;
-    Elapsed += Dt;
-    auto Rotation = CameraBase.Rotator();
-    if (Page == 0) Rotation.Yaw += FMath::Sin(Elapsed * .075f) * 2.f;
-    MenuCamera->SetActorLocationAndRotation(CameraBase.GetLocation(), Rotation);
     if (Menu) Menu->Refresh();
 }
 void ATriggerMenuController::Rebuild() { if (Menu) Menu->Build(); }

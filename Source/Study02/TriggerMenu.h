@@ -80,10 +80,6 @@ public:
     int32 Page = 0;
     TSharedPtr<STriggerMenu> Menu;
 private:
-    UPROPERTY() TObjectPtr<class ACameraActor> MenuCamera;
-    UPROPERTY() TObjectPtr<class ARifleViewCharacter> Preview;
-    FTransform CameraBase;
-    float Elapsed = 0;
     float OldFrameLimit = 0;
 };
 

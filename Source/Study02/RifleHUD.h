@@ -11,7 +11,17 @@ class STUDY02_API ARifleHUD : public AHUD
 public:
     ARifleHUD();
     virtual void DrawHUD() override;
+    UFUNCTION(BlueprintPure) bool IsScoreboardVisible() const;
+    UFUNCTION(BlueprintPure) TArray<class APlayerState*> GetScoreboardPlayers() const;
 private:
+    void DrawScoreboard();
+    UPROPERTY() TObjectPtr<class UTexture2D> ArenaMap;
+    UPROPERTY() TObjectPtr<class UTexture2D> PlayerArrow;
+    UPROPERTY() TObjectPtr<class UTexture2D> HealthTicks;
+    UPROPERTY() TObjectPtr<class UTexture2D> DialMarks;
+    UPROPERTY() TObjectPtr<class UTexture2D> Reticle;
+    UPROPERTY() TObjectPtr<class UTexture2D> TextShade;
+
     UPROPERTY()
     TObjectPtr<class UMaterialInterface> RifleIcon;
 };

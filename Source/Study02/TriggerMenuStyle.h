@@ -9,14 +9,20 @@
 
 namespace TriggerMenuStyle
 {
-inline FSlateFontInfo Font(int32 Size, bool Bold=false)
+inline FSlateFontInfo MenuFont(int32 Size, bool Bold=false)
 {
     // Bundle Korean glyphs instead of depending on the engine's fallback font.
     static const TSharedPtr<const FCompositeFont> Regular=MakeShared<FCompositeFont>(TEXT("Regular"),
         FPaths::ProjectContentDir()/TEXT("Slate/Fonts/NotoSansKR-Regular.otf"),EFontHinting::Default,EFontLoadingPolicy::LazyLoad);
     static const TSharedPtr<const FCompositeFont> Heavy=MakeShared<FCompositeFont>(TEXT("Bold"),
         FPaths::ProjectContentDir()/TEXT("Slate/Fonts/NotoSansKR-Bold.otf"),EFontHinting::Default,EFontLoadingPolicy::LazyLoad);
-    return FSlateFontInfo(Bold || Size>=26 ? Heavy : Regular, FMath::RoundToInt(Size*1.25f));
+    return FSlateFontInfo(Bold || Size>=26 ? Heavy : Regular, Size);
+}
+inline FSlateFontInfo Font(int32 Size, bool Bold=false)
+{
+    FSlateFontInfo Info=MenuFont(Size,Bold);
+    Info.Size=FMath::RoundToInt(Size*1.25f);
+    return Info;
 }
 inline const FButtonStyle& Button(bool Outlined=false)
 {
@@ -35,7 +41,7 @@ inline const FButtonStyle& Button(bool Outlined=false)
 inline const FEditableTextBoxStyle& Input()
 {
     static const FEditableTextBoxStyle Style=FEditableTextBoxStyle()
-        .SetFont(Font(18))
+        .SetFont(MenuFont(18))
         .SetForegroundColor(FLinearColor(.9f,.86f,.77f))
         .SetBackgroundImageNormal(FSlateRoundedBoxBrush(FLinearColor(0,0,0,.1f),0.f,FLinearColor(.6f,.57f,.5f,.5f),1.f))
         .SetBackgroundImageHovered(FSlateRoundedBoxBrush(FLinearColor(0,0,0,.1f),0.f,FLinearColor(.8f,.75f,.65f),1.f))
