@@ -96,6 +96,7 @@ void ATriggerMenuController::BeginPlay()
     bAutoManageActiveCameraTarget = false;
     bShowMouseCursor = true;
     auto* Session = GetGameInstance()->GetSubsystem<UTriggerSessions>();
+    Session->SetMenuMusic(true);
     Session->Busy = false;
     if (IsRoom()) Session->Status.Empty();
     ServerName(Session->Nickname);
@@ -126,6 +127,7 @@ void ATriggerMenuController::EndPlay(const EEndPlayReason::Type Reason)
 }
 void ATriggerMenuController::ShowPage(int32 NewPage)
 {
+    if (Page != NewPage) GetGameInstance()->GetSubsystem<UTriggerSessions>()->PlayMenuTone();
     Page = NewPage;
     Rebuild();
 }
@@ -195,6 +197,7 @@ void ATriggerCombatController::BeginPlay()
     {
         SetInputMode(FInputModeGameOnly());
         bShowMouseCursor=false;
+        GetGameInstance()->GetSubsystem<UTriggerSessions>()->SetMenuMusic(false);
         ServerNickname(GetGameInstance()->GetSubsystem<UTriggerSessions>()->Nickname);
     }
 }
@@ -343,6 +346,16 @@ void ATriggerCombatController::Tick(float Dt)
     Super::Tick(Dt);
     const auto* State = GetWorld()->GetGameState<ATriggerMatchState>();
     if (!State) return;
+    if (IsLocalController())
+    {
+        const auto* Fighter = Cast<ARifleViewCharacter>(GetPawn());
+        int32 Seconds = INDEX_NONE;
+        if (Fighter && Fighter->OutOfBoundsDeadline > 0)
+            Seconds = FMath::Max(0,FMath::CeilToInt(Fighter->OutOfBoundsDeadline-State->GetServerWorldTimeSeconds()));
+        if (Seconds >= 0 && Seconds <= 4 && Seconds != LastSignalSecond)
+            GetGameInstance()->GetSubsystem<UTriggerSessions>()->PlayMenuTone(1.2f);
+        LastSignalSecond = Seconds;
+    }
     if (IsLocalController() && State->Phase == ETriggerMatchPhase::Results && !ResultsMenu && State->Results.Num()) ShowResults();
 }
 void ATriggerCombatController::ShowResults()

@@ -178,7 +178,7 @@ void STriggerMenu::Build()
         Footer->AddSlot().FillWidth(1)[SNew(SSpacer)];
         Footer->AddSlot().AutoWidth()[SNew(SButton).ButtonStyle(&TriggerMenuStyle::Button(true)).ContentPadding(FMargin(28,12))
             .IsEnabled_Lambda([Weak]{auto* P=Weak.IsValid()?Weak->GetPlayerState<ATriggerPlayerState>():nullptr;auto* S=Weak.IsValid()?Weak->GetWorld()->GetGameState<ATriggerLobbyState>():nullptr;return P && S && !S->Starting && (!P->Host || S->CanStart());})
-            .OnClicked_Lambda([Weak]{if(Weak.IsValid()){auto* P=Weak->GetPlayerState<ATriggerPlayerState>();if(P && P->Host)Weak->ServerStart();else Weak->ServerReady();}return FReply::Handled();})[
+            .OnClicked_Lambda([Weak]{if(Weak.IsValid()){auto* P=Weak->GetPlayerState<ATriggerPlayerState>();Weak->GetGameInstance()->GetSubsystem<UTriggerSessions>()->PlayMenuTone();if(P && P->Host)Weak->ServerStart();else Weak->ServerReady();}return FReply::Handled();})[
                 SNew(SHorizontalBox)
                 +SHorizontalBox::Slot().AutoWidth().Padding(0,0,9,0).VAlign(VAlign_Center)[Picture(TEXT("Play"),16,16)]
                 +SHorizontalBox::Slot().AutoWidth()[SNew(STextBlock).Font(TriggerMenuStyle::MenuFont(18)).ColorAndOpacity(Amber)
@@ -206,6 +206,7 @@ void STriggerMenu::Build()
         for(int32 Level=0;Level<4;++Level)
             Body->AddSlot().AutoHeight().Padding(0,5)[Button(TArray<FString>{TEXT("낮음"),TEXT("보통"),TEXT("높음"),TEXT("매우 높음")}[Level],
                 [Level]{auto* Settings=GEngine->GetGameUserSettings();Settings->SetOverallScalabilityLevel(Level);Settings->ApplyNonResolutionSettings();Settings->SaveSettings();})];
+        Body->AddSlot().AutoHeight().Padding(0,8)[Label(TEXT("Music: Catalyst · Scott Buckley · CC BY 4.0 · www.scottbuckley.com.au"),14)];
         Body->AddSlot().AutoHeight().Padding(0,20)[Label(TEXT("메뉴에서는 최대 60 FPS로 제한됩니다."),16)];
     }
     Refresh();

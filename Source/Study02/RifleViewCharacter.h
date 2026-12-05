@@ -7,6 +7,14 @@
 class UCameraComponent;
 class USpringArmComponent;
 
+USTRUCT()
+struct FRifleShotPing
+{
+    GENERATED_BODY()
+    UPROPERTY() FVector_NetQuantize Location = FVector::ZeroVector;
+    UPROPERTY() double ServerTime = -1.;
+};
+
 UCLASS()
 class STUDY02_API ARifleViewCharacter : public ACharacter
 {
@@ -22,6 +30,7 @@ public:
 
     UFUNCTION(BlueprintCallable) void Fire();
     UFUNCTION(BlueprintCallable) void Reload();
+    UPROPERTY(Replicated) FRifleShotPing LastShotPing;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat") float MaxHealth = 100.f;
     UPROPERTY(ReplicatedUsing=OnRep_Health, BlueprintReadOnly, Category="Combat") float Health = 100.f;
     UPROPERTY(ReplicatedUsing=OnRep_Magazine, BlueprintReadOnly, Category="Combat") int32 MagazineAmmo = 30;
@@ -43,18 +52,28 @@ private:
     UFUNCTION(Server, Reliable) void ServerFire(FRotator Aim);
     UFUNCTION(Server, Reliable) void ServerReload();
     UFUNCTION(Server, Reliable) void ServerSetStance(bool Aiming, bool Sprinting);
-    UFUNCTION(NetMulticast, Unreliable) void MulticastFire(bool Aimed);
+    UFUNCTION(NetMulticast, Unreliable) void MulticastFire(bool Aimed, uint8 ImpactSurface, FVector_NetQuantize ImpactPoint);
     UFUNCTION(NetMulticast, Reliable) void MulticastReload(bool Empty);
     UFUNCTION(Client, Unreliable) void ClientShowHit(FVector_NetQuantizeNormal SourceDirection);
     double LastHitTime = -1000.;
     FVector LastHitDirection = FVector::ZeroVector;
     UFUNCTION() void OnRep_Health();
-    UFUNCTION() void OnRep_Magazine();
+    UFUNCTION() void OnRep_Magazine(int32 PreviousAmmo);
+    void SyncMagazineAnimation();
+    void PlayMuzzleFlash();
     UFUNCTION() void OnRep_Stance();
     void FinishReload();
     void Respawn();
+    UPROPERTY() TObjectPtr<class UNiagaraComponent> MuzzleFlash;
+    FTimerHandle FlashTimer;
     FTimerHandle ReloadTimer;
     FTimerHandle RespawnTimer;
+    UPROPERTY() TObjectPtr<class USoundWave> ShotSound;
+    UPROPERTY() TObjectPtr<class USoundWave> ReloadSound;
+    UPROPERTY() TArray<TObjectPtr<class USoundWave>> Impacts;
+    UPROPERTY() TArray<TObjectPtr<class USoundWave>> Steps;
+    float StepDistance = 0;
+    void PlayBodySound(class USoundWave* Sound, float Volume);
     double NextShotTime = 0;
     bool bDeathPresented = false;
     bool bApplyingBoundaryDamage = false;

@@ -1,0 +1,24 @@
+TRIGGER - audio credits
+
+Catalyst by Scott Buckley - released under CC BY 4.0.
+https://www.scottbuckley.com.au/library/catalyst/
+https://creativecommons.org/licenses/by/4.0/
+Converted to game audio and looped in the menu.
+
+Footsteps on different surfaces, compiled/mastered by congusbongus:
+https://opengameart.org/content/footsteps-on-different-surfaces
+Two samples per material were selected and converted to mono PCM before import.
+Gravel Footsteps by Ali_6868, CC0: https://freesound.org/people/Ali_6868/packs/21608/
+fboots on aluminum ladder 01 by Eelke, CC BY 3.0: https://freesound.org/people/Eelke/sounds/462598/
+footstep-wood.wav by swuing, CC BY 3.0: https://freesound.org/people/swuing/sounds/38876/
+https://creativecommons.org/licenses/by/3.0/
+
+AK47 Shot by LeMudCrab, CC0. HQ preview converted to mono PCM; trailing silence trimmed.
+https://freesound.org/people/LeMudCrab/sounds/163457/
+Gun reload sounds (assaultriflereload1_0.wav), CC0.
+https://opengameart.org/content/gun-reload-sounds
+100 CC0 metal and wood SFX by rubberduck.
+https://opengameart.org/content/100-cc0-metal-and-wood-sfx
+Interface Sounds by Kenney, CC0.
+https://opengameart.org/content/interface-sounds
+https://creativecommons.org/publicdomain/zero/1.0/

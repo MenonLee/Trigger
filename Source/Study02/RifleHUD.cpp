@@ -7,6 +7,7 @@
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerState.h"
 #include "Engine/Canvas.h"
+#include "EngineUtils.h"
 #include "Engine/Texture2D.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
@@ -180,7 +181,11 @@ void ARifleHUD::DrawHUD()
         constexpr double MapWidthCm=28000, ViewWidthCm=7000;
         constexpr double UVSpan=ViewWidthCm/MapWidthCm;
         const FVector Location=Character->GetActorLocation();
-        const FVector2D MapCenter((Location.Y+11500.)/MapWidthCm,(14000.-Location.X)/MapWidthCm);
+        auto MapUV = [=](const FVector& Position)
+        {
+            return FVector2D((Position.Y+11500.)/MapWidthCm,(14000.-Position.X)/MapWidthCm);
+        };
+        const FVector2D MapCenter = MapUV(Location);
         const FVector2D ScreenCenter(Left+Side*.5,Top+Side*.5);
         const double Yaw=PlayerOwner->GetControlRotation().Yaw;
         const FVector2D Right=FVector2D(1,0).GetRotated(Yaw);
@@ -207,6 +212,24 @@ void ARifleHUD::DrawHUD()
                 Triangle.BlendMode=SE_BLEND_Translucent;
                 Canvas->DrawItem(Triangle);
             }
+        if (Match)
+        {
+            const double Now = Match->GetServerWorldTimeSeconds();
+            for (TActorIterator<ARifleViewCharacter> It(GetWorld()); It; ++It)
+            {
+                const FRifleShotPing& Shot = It->LastShotPing;
+                const double Age = Now - Shot.ServerTime;
+                if (*It == Character || Shot.ServerTime < 0. || Age >= 1.2) continue;
+                const FVector2D Point = ToScreen(MapUV(Shot.Location));
+                constexpr float Radius = 4.f;
+                if (Point.X < (Left+Radius)*Scale || Point.X > (Left+Side-Radius)*Scale ||
+                    Point.Y < (Top+Radius)*Scale || Point.Y > (Top+Side-Radius)*Scale) continue;
+                const float Alpha = FMath::Clamp((1.2-Age)/.35, 0., 1.);
+                FCanvasNGonItem Dot(Point,FVector2D(Radius*Scale),12,FLinearColor(.95f,.025f,.015f,Alpha));
+                Dot.BlendMode = SE_BLEND_Translucent;
+                Canvas->DrawItem(Dot);
+            }
+        }
         Sprite(PlayerArrow,ScreenCenter.X-10,ScreenCenter.Y-10,20,20,White);
     }
 

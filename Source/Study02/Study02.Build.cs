@@ -10,7 +10,7 @@ public class Study02 : ModuleRules
 	
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "PhysicsCore" });
 
-		PrivateDependencyModuleNames.AddRange(new string[] { "AnimationCore", "EnhancedInput", "SlateCore", "Slate", "OnlineSubsystem", "OnlineSubsystemUtils", "AIModule", "NavigationSystem" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "AnimationCore", "EnhancedInput", "SlateCore", "Slate", "OnlineSubsystem", "OnlineSubsystemUtils", "AIModule", "NavigationSystem", "Niagara" });
 		DynamicallyLoadedModuleNames.Add("OnlineSubsystemNull");
 		RuntimeDependencies.Add("$(ProjectDir)/Content/Slate/Fonts/*", StagedFileType.UFS);
 

@@ -20,6 +20,8 @@ class STUDY02_API UTriggerSessions : public UGameInstanceSubsystem
 public:
     virtual void Initialize(FSubsystemCollectionBase& Collection) override;
     virtual void Deinitialize() override;
+    void SetMenuMusic(bool Enabled);
+    void PlayMenuTone(float Pitch = 1.f);
     void Search();
     void Host(const FString& Name);
     void Join(int32 Index);
@@ -33,6 +35,9 @@ public:
     static bool ValidAddress(const FString& Address);
     static FString CleanName(const FString& Value, const FString& Fallback);
 private:
+    UPROPERTY() TSoftObjectPtr<class USoundWave> MenuTheme{FSoftObjectPath(TEXT("/Game/Game/Audio/Catalyst.Catalyst"))};
+    UPROPERTY() TSoftObjectPtr<class USoundWave> MenuTone{FSoftObjectPath(TEXT("/Game/Game/Audio/Confirm.Confirm"))};
+    UPROPERTY(Transient) TObjectPtr<class UAudioComponent> Music;
     void BindSessions();
     IOnlineSessionPtr BoundSessions;
     FDelegateHandle Created, Found, Joined, NetworkFailed, TravelFailed;
@@ -128,6 +133,7 @@ private:
     TSharedPtr<class SWidget> ExitMenu;
     TSharedPtr<class SWidget> ResultsMenu;
     void ShowResults();
+    int32 LastSignalSecond = INDEX_NONE;
 };
 
 UCLASS()

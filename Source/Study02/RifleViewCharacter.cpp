@@ -1,5 +1,9 @@
 #include "RifleViewCharacter.h"
+#include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
 #include "RifleBodyAnimInstance.h"
+#include "Sound/SoundWave.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
 #include "RifleHUD.h"
 #include "RifleKillFeed.h"
 #include "TriggerMenu.h"
@@ -39,6 +43,15 @@ ARifleViewCharacter::ARifleViewCharacter()
     static ConstructorHelpers::FObjectFinder<UInputAction> ShootInput(TEXT("/Game/Assets/Weapons/Rifle/Demo/Input/Actions/IA_Shoot"));
     static ConstructorHelpers::FObjectFinder<UInputAction> ReloadInput(TEXT("/Game/Assets/Weapons/Rifle/Demo/Input/Actions/IA_Reload"));
     static ConstructorHelpers::FObjectFinder<UInputMappingContext> Mapping(TEXT("/Game/Assets/Weapons/Rifle/Demo/Input/IMC_Default"));
+    auto Wave = [](const TCHAR* Name)
+    {
+        return ConstructorHelpers::FObjectFinder<USoundWave>(*(FString(TEXT("/Game/Game/Audio/")) + Name)).Object.Get();
+    };
+    ShotSound = Wave(TEXT("AK47Shot"));
+    ReloadSound = Wave(TEXT("Reload"));
+    for (const TCHAR* Name : {TEXT("ImpactMetal"),TEXT("ImpactWood")}) Impacts.Add(Wave(Name));
+    for (const TCHAR* Name : {TEXT("StepGravel0"),TEXT("StepGravel1"),TEXT("StepMetal0"),TEXT("StepMetal1"),TEXT("StepWood0"),TEXT("StepWood1")})
+        Steps.Add(Wave(Name));
     ShootAction = ShootInput.Object;
     ReloadAction = ReloadInput.Object;
     RifleMapping = Mapping.Object;
@@ -74,6 +87,11 @@ ARifleViewCharacter::ARifleViewCharacter()
     ThirdPersonWeapon = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("ThirdPersonWeapon"));
     ThirdPersonWeapon->SetupAttachment(GetMesh(), TEXT("hand_r"));
     ThirdPersonWeapon->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    MuzzleFlash = CreateDefaultSubobject<UNiagaraComponent>(TEXT("RifleMuzzleFlash"));
+    MuzzleFlash->SetupAttachment(ThirdPersonWeapon);
+    MuzzleFlash->SetAutoActivate(false);
+    static ConstructorHelpers::FObjectFinder<UNiagaraSystem> FlashAsset(TEXT("/Game/Game/Weapons/NS_RifleFlash"));
+    MuzzleFlash->SetAsset(FlashAsset.Object);
     static ConstructorHelpers::FObjectFinder<USkeletalMesh> Body(TEXT("/Game/Assets/Characters/Quantum/Mesh/SKM_QuantumCharacter"));
     GetMesh()->SetSkeletalMesh(Body.Object);
     static ConstructorHelpers::FObjectFinder<UMaterialInterface> Rim(TEXT("/Game/Game/Characters/M_OpponentRim"));
@@ -123,7 +141,7 @@ void ARifleViewCharacter::BeginPlay()
     for (UTimelineComponent* Timeline : Timelines)
         if (Timeline->GetFName() == TEXT("Timeline")) AimTimeline = Timeline;
     ApplyPerspective();
-    OnRep_Magazine();
+    SyncMagazineAnimation();
     OnRep_Health();
 }
 
@@ -166,6 +184,25 @@ void ARifleViewCharacter::Tick(float DeltaSeconds)
         else if (bMatchMovementLocked) GetCharacterMovement()->SetMovementMode(MOVE_Walking);
         bMatchMovementLocked = Locked;
     }
+    const float Speed = GetVelocity().Size2D();
+    if (GetNetMode()!=NM_DedicatedServer && Health>0 && GetCharacterMovement()->IsMovingOnGround() && Speed>40.f)
+    {
+        const float Stride = bSprinting ? 245.f : 170.f;
+        StepDistance += Speed * DeltaSeconds;
+        if (StepDistance >= Stride)
+        {
+            StepDistance = FMath::Fmod(StepDistance, Stride);
+            FHitResult Floor;
+            FCollisionQueryParams Query(SCENE_QUERY_STAT(Footstep), true, this);
+            Query.bReturnPhysicalMaterial = true;
+            const FVector Start = GetActorLocation();
+            GetWorld()->LineTraceSingleByChannel(Floor,Start,Start-FVector(0,0,GetCapsuleComponent()->GetScaledCapsuleHalfHeight()+45),ECC_Visibility,Query);
+            const auto Surface = UPhysicalMaterial::DetermineSurfaceType(Floor.PhysMaterial.Get());
+            const int32 First = Surface==SurfaceType1 ? 2 : Surface==SurfaceType2 ? 4 : 0;
+            PlayBodySound(Steps[First+FMath::RandRange(0,1)],bSprinting ? .62f : .42f);
+        }
+    }
+    else StepDistance = 0;
     if (!IsLocallyControlled()) return;
     // The existing ADS timeline continues to control this camera's FOV in either view.
     if (ViewCamera && bThirdPerson)
@@ -264,6 +301,7 @@ void ARifleViewCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(ARifleViewCharacter, Health);
     DOREPLIFETIME(ARifleViewCharacter, MagazineAmmo);
+    DOREPLIFETIME_CONDITION(ARifleViewCharacter, LastShotPing, COND_SkipOwner);
     DOREPLIFETIME(ARifleViewCharacter, bReloading);
     DOREPLIFETIME_CONDITION(ARifleViewCharacter, OutOfBoundsDeadline, COND_OwnerOnly);
     DOREPLIFETIME_CONDITION(ARifleViewCharacter, ProtectionEndsAt, COND_OwnerOnly);
@@ -309,7 +347,9 @@ void ARifleViewCharacter::ServerFire_Implementation(FRotator Aim)
     if (Now + .025 < NextShotTime) return;
     NextShotTime = FMath::Max(Now, NextShotTime) + .12;
     --MagazineAmmo;
-    OnRep_Magazine();
+    LastShotPing.Location = GetActorLocation();
+    LastShotPing.ServerTime = Now;
+    SyncMagazineAnimation();
     ForceNetUpdate();
 
     // Never trust a client-supplied origin, target or damage amount. Walls block this same trace.
@@ -317,14 +357,40 @@ void ARifleViewCharacter::ServerFire_Implementation(FRotator Aim)
     const FVector Direction = Aim.Vector();
     FHitResult Hit;
     FCollisionQueryParams Query(SCENE_QUERY_STAT(RifleDamage), true, this);
+    Query.bReturnPhysicalMaterial = true;
     if (GetWorld()->LineTraceSingleByChannel(Hit, Start, Start + Direction * 20000.f, ECC_Visibility, Query))
         UGameplayStatics::ApplyPointDamage(Hit.GetActor(), 25.f, Direction, Hit, Controller, this, UDamageType::StaticClass());
-    MulticastFire(bAiming);
+    MulticastFire(bAiming,UPhysicalMaterial::DetermineSurfaceType(Hit.PhysMaterial.Get()),Hit.ImpactPoint);
 }
 
-void ARifleViewCharacter::MulticastFire_Implementation(bool Aimed)
+void ARifleViewCharacter::PlayBodySound(USoundWave* Sound, float Volume)
+{
+    if (IsPlayerControlled() && IsLocallyControlled()) UGameplayStatics::PlaySound2D(this,Sound,Volume);
+    else UGameplayStatics::PlaySoundAtLocation(this,Sound,GetActorLocation(),Volume);
+}
+
+void ARifleViewCharacter::PlayMuzzleFlash()
+{
+    const bool bOwnerView = IsPlayerControlled() && IsLocallyControlled() && !bThirdPerson;
+    USkeletalMeshComponent* Weapon = bOwnerView ? FirstPersonWeapon.Get() : ThirdPersonWeapon.Get();
+    if (Weapon && MuzzleFlash->GetAsset())
+    {
+        // The AK has no muzzle socket. This is the barrel tip in its animated root bone's space.
+        MuzzleFlash->AttachToComponent(Weapon,FAttachmentTransformRules::KeepRelativeTransform,TEXT("root"));
+        MuzzleFlash->SetRelativeLocationAndRotation(FVector(60.f,-7.54f,0.f),FRotator(0,0,-90));
+        MuzzleFlash->SetRelativeScale3D(FVector(bOwnerView ? .26f : .35f));
+        MuzzleFlash->Activate(true);
+        GetWorldTimerManager().SetTimer(FlashTimer,MuzzleFlash.Get(),&UNiagaraComponent::DeactivateImmediate,.05f,false);
+    }
+}
+
+void ARifleViewCharacter::MulticastFire_Implementation(bool Aimed,uint8 ImpactSurface,FVector_NetQuantize ImpactPoint)
 {
     if (Health <= 0 || GetNetMode() == NM_DedicatedServer) return;
+    if (HasAuthority()) PlayMuzzleFlash();
+    PlayBodySound(ShotSound,.78f);
+    if (ImpactSurface==SurfaceType1 || ImpactSurface==SurfaceType2)
+        UGameplayStatics::PlaySoundAtLocation(this,Impacts[ImpactSurface==SurfaceType1 ? 0 : 1],ImpactPoint,.58f);
     if (FirstPersonHands && FirstPersonHands->GetAnimInstance())
         FirstPersonHands->GetAnimInstance()->Montage_Play(CombatMontages[Aimed ? 1 : 0]);
     if (FirstPersonWeapon && FirstPersonWeapon->GetAnimInstance())
@@ -356,6 +422,7 @@ void ARifleViewCharacter::ServerReload_Implementation()
 void ARifleViewCharacter::MulticastReload_Implementation(bool Empty)
 {
     if (Health <= 0 || GetNetMode() == NM_DedicatedServer) return;
+    PlayBodySound(ReloadSound,.55f);
     if (FirstPersonHands && FirstPersonHands->GetAnimInstance())
         FirstPersonHands->GetAnimInstance()->Montage_Play(CombatMontages[Empty ? 3 : 2]);
     if (FirstPersonWeapon && FirstPersonWeapon->GetAnimInstance())
@@ -367,11 +434,17 @@ void ARifleViewCharacter::FinishReload()
     if (Health <= 0 || !ATriggerMatchState::AllowsCombat(GetWorld())) return;
     MagazineAmmo = 30;
     bReloading = false;
-    OnRep_Magazine();
+    SyncMagazineAnimation();
     ForceNetUpdate();
 }
 
-void ARifleViewCharacter::OnRep_Magazine()
+void ARifleViewCharacter::OnRep_Magazine(int32 PreviousAmmo)
+{
+    SyncMagazineAnimation();
+    if (HasActorBegunPlay() && Health > 0 && MagazineAmmo < PreviousAmmo) PlayMuzzleFlash();
+}
+
+void ARifleViewCharacter::SyncMagazineAnimation()
 {
     // Keep the supplied animation Blueprint's legacy variables in sync; it no longer owns ammunition.
     if (auto* Ammo = FindFProperty<FIntProperty>(GetClass(), TEXT("Ammo")))

@@ -1,5 +1,7 @@
 #include "TriggerMenu.h"
 #include "OnlineSubsystem.h"
+#include "Sound/SoundWave.h"
+#include "Components/AudioComponent.h"
 #include "OnlineSubsystemUtils.h"
 #include "OnlineSessionSettings.h"
 #include "Engine/Engine.h"
@@ -92,8 +94,28 @@ void UTriggerSessions::Initialize(FSubsystemCollectionBase& Collection)
     });
 }
 
+void UTriggerSessions::SetMenuMusic(bool Enabled)
+{
+    if (Enabled && (!IsValid(Music) || !Music->IsPlaying()))
+    {
+        if (USoundWave* Theme = MenuTheme.LoadSynchronous())
+            Music = UGameplayStatics::SpawnSound2D(this, Theme, .32f, 1.f, 0.f, nullptr, true, true);
+    }
+    else if (!Enabled && IsValid(Music))
+    {
+        Music->FadeOut(.7f, 0.f);
+        Music = nullptr;
+    }
+}
+
+void UTriggerSessions::PlayMenuTone(float Pitch)
+{
+    UGameplayStatics::PlaySound2D(this, MenuTone.LoadSynchronous(), .32f, Pitch);
+}
+
 void UTriggerSessions::Deinitialize()
 {
+    if (IsValid(Music)) Music->Stop();
     if (auto S = BoundSessions)
     {
         S->ClearOnCreateSessionCompleteDelegate_Handle(Created);
