@@ -42,7 +42,7 @@ bool UTriggerSessions::EnsureLogin(TFunction<void()> Resume)
                 Local->SetCachedUniqueNetId(FUniqueNetIdRepl(LoginIdentity->GetUniquePlayerId(User)));
             Resume();
         }));
-    if (!LoginIdentity->Login(0, FOnlineAccountCredentials(TEXT("accountportal"), TEXT(""), TEXT(""))) && LoginHandle.IsValid())
+    if (!LoginIdentity->AutoLogin(0) && LoginHandle.IsValid())
     {
         LoginIdentity->ClearOnLoginCompleteDelegate_Handle(0, LoginHandle);
         Busy = false;
