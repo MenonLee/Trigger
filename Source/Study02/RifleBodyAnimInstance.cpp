@@ -20,8 +20,8 @@ struct FRifleBodyProxy : FAnimInstanceProxy
     bool bHasHandTargets = false;
     float Clock = 0, GaitTime = 0, WalkTime = 0, AirTime = 0, LandTime = 1, Speed = 0, AirWeight = 0, AimPitch = 0;
     bool bInAir = false;
-    float AimWeight = 0, MoveYaw = 0;
-    bool bBackward = false;
+    float AimWeight = 0, WalkPhase = 0;
+    FVector2D Travel = FVector2D(1, 0);
 
     virtual void PreUpdate(UAnimInstance* Instance, float Dt) override
     {
@@ -33,10 +33,9 @@ struct FRifleBodyProxy : FAnimInstanceProxy
         Speed = Character->GetVelocity().Size2D();
         AimWeight = FMath::FInterpTo(AimWeight, Character->bAiming ? 1.f : 0.f, Dt, 12.f);
         const FVector LocalVelocity = Character->GetActorRotation().UnrotateVector(Character->GetVelocity());
-        bBackward = LocalVelocity.X < -1.f;
-        float DesiredYaw = Speed > 10.f ? FMath::RadiansToDegrees(FMath::Atan2(LocalVelocity.Y, LocalVelocity.X)) : MoveYaw;
-        if (bBackward) DesiredYaw = FRotator::NormalizeAxis(DesiredYaw + 180.f);
-        MoveYaw = FMath::FInterpTo(MoveYaw, DesiredYaw, Dt, 10.f);
+        if (Speed > 10.f)
+            Travel = FMath::Vector2DInterpTo(Travel,FVector2D(LocalVelocity.X,LocalVelocity.Y)/Speed,Dt,10.f);
+        WalkPhase = FMath::Fmod(WalkPhase + Dt * Speed / 400.f, 1.f);
         const bool bFalling = Character->GetCharacterMovement()->IsFalling();
         if (bFalling && !bInAir) AirTime = 0;
         if (!bFalling && bInAir) LandTime = 0;
@@ -45,7 +44,7 @@ struct FRifleBodyProxy : FAnimInstanceProxy
         const float SprintRate = FMath::Lerp(1.f, .60f, FMath::Clamp((Speed - 600.f) / 600.f, 0.f, 1.f));
         const float GaitStep = Dt * FMath::Clamp(Speed / 550.f, .5f, 2.2f) * SprintRate;
         GaitTime += GaitStep;
-        WalkTime += GaitStep * (bBackward && Character->bAiming ? -1.f : 1.f);
+        WalkTime += GaitStep;
         AimPitch = FMath::Clamp(FRotator::NormalizeAxis(Character->GetBaseAimRotation().Pitch), -65.f, 65.f);
         AirWeight = FMath::FInterpTo(AirWeight, bInAir ? 1.f : 0.f, Dt, 14.f);
         auto* Arms = Character->FirstPersonHands.Get();
@@ -115,10 +114,34 @@ struct FRifleBodyProxy : FAnimInstanceProxy
     virtual bool Evaluate(FPoseContext& Output) override
     {
         FPoseContext Walk(this), Run(this), Air(this), Fall(this), Land(this);
-        // shortcut: aim strafing uses rotated/reversed walking; replace with directional rifle clips for final footwork.
         Sample(Output, 0, Clock);
         Sample(Walk, 1, WalkTime);
         Sample(Run, 2, GaitTime);
+        if (Speed > 1.f && Animations.Num() >= 10)
+        {
+            // The four rifle clips have different lengths and left-foot contact phases.
+            const float Sector = FRotator::ClampAxis(FMath::RadiansToDegrees(FMath::Atan2(Travel.Y,Travel.X))) / 90.f;
+            const int32 A = FMath::FloorToInt(Sector) % 4, B = (A+1) % 4;
+            constexpr float Offsets[] = {0.f,.25f,0.f,.125f};
+            if (Animations[6+A] && Animations[6+B])
+            {
+                FPoseContext Legs(this), Other(this);
+                Sample(Legs,6+A,(WalkPhase+Offsets[A])*Animations[6+A]->GetPlayLength());
+                Sample(Other,6+B,(WalkPhase+Offsets[B])*Animations[6+B]->GetPlayLength());
+                Blend(Legs,Other,FMath::Frac(Sector));
+                const FBoneContainer& Bones = Walk.Pose.GetBoneContainer();
+                const auto& Ref = Bones.GetReferenceSkeleton();
+                for (const FName Name : {FName(TEXT("pelvis")),FName(TEXT("thigh_l")),FName(TEXT("thigh_r")),
+                    FName(TEXT("calf_l")),FName(TEXT("calf_r")),FName(TEXT("foot_l")),FName(TEXT("foot_r")),
+                    FName(TEXT("ball_l")),FName(TEXT("ball_r"))})
+                {
+                    const int32 Index = Ref.FindBoneIndex(Name);
+                    if (Index == INDEX_NONE) continue;
+                    const auto Bone = Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(Index));
+                    if (Bone != INDEX_NONE) Walk.Pose[Bone] = Legs.Pose[Bone];
+                }
+            }
+        }
         Blend(Output, Walk, FMath::Clamp(Speed / 250.f, 0.f, 1.f));
         Blend(Output, Run, FMath::Clamp((Speed - 350.f) / 400.f, 0.f, 1.f) * (1.f - AimWeight));
         // Crossfade takeoff into falling instead of switching poses on a single frame.
@@ -131,22 +154,6 @@ struct FRifleBodyProxy : FAnimInstanceProxy
         {
             Sample(Land, 5, LandTime, false);
             Blend(Output, Land, (1.f - LandTime / .2f) * .6f);
-        }
-        // Turn the legs into travel while counter-rotating the torso to keep the rifle facing the crosshair.
-        const auto& Ref = Output.Pose.GetBoneContainer().GetReferenceSkeleton();
-        const float LegYaw = MoveYaw * AimWeight * (1.f - AirWeight);
-        for (const FName Name : {FName(TEXT("pelvis")), FName(TEXT("spine_01"))})
-        {
-            const int32 Index = Ref.FindBoneIndex(Name);
-            if (Index == INDEX_NONE) continue;
-            const auto Bone = Output.Pose.GetBoneContainer().MakeCompactPoseIndex(FMeshPoseBoneIndex(Index));
-            if (Bone == INDEX_NONE) continue;
-            FQuat ParentRotation = FQuat::Identity;
-            for (auto Parent = Output.Pose.GetParentBoneIndex(Bone); Parent != INDEX_NONE; Parent = Output.Pose.GetParentBoneIndex(Parent))
-                ParentRotation = Output.Pose[Parent].GetRotation() * ParentRotation;
-            const FVector Axis = ParentRotation.Inverse().RotateVector(FVector::UpVector);
-            const float Angle = Name == TEXT("pelvis") ? LegYaw : -LegYaw;
-            Output.Pose[Bone].SetRotation(FQuat(Axis, FMath::DegreesToRadians(Angle)) * Output.Pose[Bone].GetRotation());
         }
         // Keep the target's limb lengths while reusing the rifle's animated arm rotations.
         const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
@@ -201,6 +208,11 @@ URifleBodyAnimInstance::URifleBodyAnimInstance()
     {
         ConstructorHelpers::FObjectFinder<UAnimSequence> Sequence(*(FString(TEXT("/Game/Assets/Characters/Quantum/Demo/Animations/")) + Name));
         MovementAnimations.Add(Sequence.Object);
+    }
+    for (const TCHAR* Direction : {TEXT("Fwd"),TEXT("Right"),TEXT("Bwd"),TEXT("Left")})
+    {
+        ConstructorHelpers::FObjectFinder<UAnimSequence> Clip(*(FString(TEXT("/Game/Templates/Mannequins/Anims/Rifle/Walk/MF_Rifle_Walk_")) + Direction));
+        MovementAnimations.Add(Clip.Object);
     }
     bUseMultiThreadedAnimationUpdate = false;
 }

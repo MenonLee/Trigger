@@ -48,10 +48,10 @@ public:
     UPROPERTY(VisibleAnywhere) TObjectPtr<USpringArmComponent> ThirdPersonBoom;
     UPROPERTY(VisibleAnywhere) TObjectPtr<USkeletalMeshComponent> ThirdPersonWeapon;
     UPROPERTY(Transient) TObjectPtr<USkeletalMeshComponent> FirstPersonHands;
+    UFUNCTION(Server, Reliable) void ServerSetStance(bool Aiming, bool Sprinting);
 private:
     UFUNCTION(Server, Reliable) void ServerFire(FRotator Aim);
     UFUNCTION(Server, Reliable) void ServerReload();
-    UFUNCTION(Server, Reliable) void ServerSetStance(bool Aiming, bool Sprinting);
     UFUNCTION(NetMulticast, Unreliable) void MulticastFire(bool Aimed, uint8 ImpactSurface, FVector_NetQuantize ImpactPoint);
     UFUNCTION(NetMulticast, Reliable) void MulticastReload(bool Empty);
     UFUNCTION(Client, Unreliable) void ClientShowHit(FVector_NetQuantizeNormal SourceDirection);

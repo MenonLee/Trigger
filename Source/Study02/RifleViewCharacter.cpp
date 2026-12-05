@@ -165,7 +165,7 @@ void ARifleViewCharacter::TogglePerspective()
 
 void ARifleViewCharacter::ApplyPerspective()
 {
-    const bool bFirstPerson = Health > 0 && IsLocallyControlled() && !bThirdPerson;
+    const bool bFirstPerson = Health > 0 && IsPlayerControlled() && IsLocallyControlled() && !bThirdPerson;
     const bool bShowRim = GetNetMode() != NM_DedicatedServer && Health > 0 && !(IsPlayerControlled() && IsLocallyControlled());
     GetMesh()->SetOverlayMaterial(bShowRim ? OpponentRim.Get() : nullptr);
     GetMesh()->SetOwnerNoSee(bFirstPerson);

@@ -142,12 +142,15 @@ class STUDY02_API ATriggerBotController : public AAIController
     GENERATED_BODY()
 public:
     ATriggerBotController();
+    virtual void OnPossess(APawn* InPawn) override;
     virtual void Tick(float Dt) override;
 private:
     float NextThink = 0;
     float NextShot = 0;
     float NextStep = 0;
+    float SearchUntil = 0;
+    FVector SearchLocation = FVector::ZeroVector;
+    double LastHeardShot = -1.;
     int32 BurstRemaining = 0;
-    FVector WalkDirection = FVector::ZeroVector;
     TWeakObjectPtr<class ARifleViewCharacter> AimTarget;
 };

@@ -18,6 +18,8 @@
 #include "Net/UnrealNetwork.h"
 #include "Framework/Application/SlateApplication.h"
 #include "NavigationSystem.h"
+#include "NavigationPath.h"
+#include "Navigation/PathFollowingComponent.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
@@ -261,6 +263,19 @@ void ATriggerCombatMode::BeginPlay()
     }
 }
 ATriggerBotController::ATriggerBotController() { bWantsPlayerState=true; PrimaryActorTick.bCanEverTick=true; }
+void ATriggerBotController::OnPossess(APawn* InPawn)
+{
+    Super::OnPossess(InPawn);
+    if (auto* Fighter = Cast<ARifleViewCharacter>(InPawn))
+    {
+        // Tick turns toward the visible opponent or velocity; path following only drives translation.
+        Fighter->bUseControllerRotationYaw = false;
+        auto* Movement = Fighter->GetCharacterMovement();
+        Movement->bOrientRotationToMovement = false;
+        Movement->bUseControllerDesiredRotation = false;
+        Movement->GetNavMovementProperties()->bUseAccelerationForPaths = true;
+    }
+}
 void ATriggerCombatMode::Tick(float Dt)
 {
     Super::Tick(Dt);
@@ -398,8 +413,10 @@ void ATriggerBotController::Tick(float Dt)
     if (!HasAuthority() || !Self || Self->Health <= 0 || !ATriggerMatchState::AllowsCombat(GetWorld()))
     {
         AimTarget.Reset();
-        WalkDirection = FVector::ZeroVector;
+        if (GetMoveStatus() != EPathFollowingStatus::Idle) StopMovement();
         NextStep = 0;
+        SearchUntil = 0;
+        LastHeardShot = GetWorld()->GetTimeSeconds();
         return;
     }
     const float Now = GetWorld()->GetTimeSeconds();
@@ -408,10 +425,16 @@ void ATriggerBotController::Tick(float Dt)
     {
         NextThink = Now + .13f;
         ARifleViewCharacter* Target = nullptr;
+        const FRifleShotPing* Heard = nullptr;
         double Best = FMath::Square(5000.);
         for (TActorIterator<ARifleViewCharacter> It(GetWorld()); It; ++It)
         {
             if (*It == Self || It->Health <= 0 || !It->GetController() || It->ProtectionEndsAt > Now) continue;
+            const FRifleShotPing& Shot = It->LastShotPing;
+            if (Shot.ServerTime > LastHeardShot && Now-Shot.ServerTime < 1.2 &&
+                FVector::DistSquared(Origin,Shot.Location) < FMath::Square(2400.f) &&
+                (!Heard || Shot.ServerTime > Heard->ServerTime))
+                Heard = &Shot;
             const FVector Offset = It->GetActorLocation() - Origin;
             const double Distance = Offset.SizeSquared();
             if (Distance > FMath::Square(5000.)) continue;
@@ -423,21 +446,39 @@ void ATriggerBotController::Tick(float Dt)
                 Target = *It;
             }
         }
-        if (AimTarget.Get() != Target)
+        bool NewGoal = AimTarget.Get() != Target;
+        if (NewGoal)
         {
             AimTarget = Target;
             NextShot = Now + FMath::FRandRange(.35f,.7f);
             BurstRemaining = 0;
             NextStep = Now;
         }
+        if (Heard)
+        {
+            LastHeardShot = Heard->ServerTime;
+            if (!Target)
+            {
+                NewGoal |= Now >= SearchUntil || FVector::DistSquared2D(SearchLocation,Heard->Location) > FMath::Square(150.f);
+                SearchLocation = Heard->Location;
+                SearchUntil = Now + 2.f;
+            }
+        }
+        const bool ShouldAim = Target && !Self->bReloading && Self->MagazineAmmo > 0;
+        // Start on long path segments and ease back to normal speed before the next turn.
+        const bool ShouldSprint = !Target && !Self->bReloading && Self->MagazineAmmo >= 12 &&
+            Self->GetCharacterMovement()->IsMovingOnGround() && GetMoveStatus() == EPathFollowingStatus::Moving &&
+            FVector::DistSquared2D(Origin,GetPathFollowingComponent()->GetCurrentTargetLocation()) >
+                FMath::Square(Self->bSprinting ? 300.f : 700.f);
+        if (ShouldAim != Self->bAiming || ShouldSprint != Self->bSprinting)
+            Self->ServerSetStance(ShouldAim,ShouldSprint);
         if (Target)
         {
+            SearchUntil = Now + 3.f;
+            SearchLocation = Target->GetActorLocation();
             const FRotator Aim = (Target->GetActorLocation() - Self->GetPawnViewLocation()).Rotation();
-            const FRotator Facing = FMath::RInterpConstantTo(Self->GetActorRotation(), FRotator(0,Aim.Yaw,0), .13f, 200.f);
-            Self->SetActorRotation(Facing);
-            SetControlRotation(Facing);
             if (Self->MagazineAmmo == 0) Self->Reload();
-            else if (!Self->bReloading && Now >= NextShot && FMath::Abs(FMath::FindDeltaAngleDegrees(Facing.Yaw,Aim.Yaw)) < 6.f)
+            else if (!Self->bReloading && Now >= NextShot && FMath::Abs(FMath::FindDeltaAngleDegrees(Self->GetActorRotation().Yaw,Aim.Yaw)) < 6.f)
             {
                 if (!BurstRemaining) BurstRemaining = FMath::RandRange(2,4);
                 SetControlRotation(Aim + FRotator(FMath::FRandRange(-1.1f,1.1f),FMath::FRandRange(-1.5f,1.5f),0));
@@ -445,25 +486,52 @@ void ATriggerBotController::Tick(float Dt)
                 NextShot = Now + (--BurstRemaining ? .13f : FMath::FRandRange(.45f,.95f));
             }
         }
-        if (Now >= NextStep)
+        else if (Self->MagazineAmmo < 12 && !Self->bReloading)
+            Self->Reload();
+        const bool Moving = GetMoveStatus() == EPathFollowingStatus::Moving;
+        if (NewGoal || (Now >= NextStep && (Target || !Moving)))
         {
-            NextStep = Now + FMath::FRandRange(.8f,1.6f);
-            const float Turn = Target ? (FMath::RandBool() ? 90.f : -90.f) : FMath::FRandRange(-85.f,85.f);
-            WalkDirection = Self->GetActorForwardVector().RotateAngleAxis(Turn,FVector::UpVector);
-            if (!Target) Self->SetActorRotation(WalkDirection.Rotation());
-        }
-        const FVector Ahead = Origin + WalkDirection * 130.f;
-        FCollisionQueryParams Query(SCENE_QUERY_STAT(BotStep),false,Self);
-        FHitResult Ground;
-        const bool bBlocked = GetWorld()->LineTraceTestByChannel(Origin,Ahead,ECC_Visibility,Query);
-        const auto* Area = ATriggerCombatArea::Find(GetWorld());
-        if (bBlocked || !GetWorld()->LineTraceSingleByChannel(Ground,Ahead,Ahead-FVector(0,0,155),ECC_Visibility,Query)
-            || !Self->GetCharacterMovement()->IsWalkable(Ground)
-            || (Area && !Area->ContainsLocation(Ahead)))
-        {
-            WalkDirection = FVector::ZeroVector;
-            NextStep = Now;
+            NextStep = Now + (Target ? FMath::FRandRange(1.2f,2.f) : .6f);
+            FVector Goal = SearchLocation;
+            if (Target)
+            {
+                const FVector Toward = (SearchLocation-Origin).GetSafeNormal2D();
+                const FVector Side(-Toward.Y,Toward.X,0);
+                const bool Retreat = Self->bReloading || Self->Health < Self->MaxHealth*.4f ||
+                    FVector::DistSquared2D(Origin,SearchLocation) < FMath::Square(550.f);
+                const float Advance = Retreat ? -1.f :
+                    (FVector::DistSquared2D(Origin,SearchLocation) > FMath::Square(1800.f) ? 1.f : .12f);
+                Goal = Origin + (Toward*Advance + Side*(FMath::RandBool() ? .8f : -.8f)).GetSafeNormal2D()*550.f;
+            }
+            else if (Now >= SearchUntil || FVector::DistSquared2D(Origin,Goal) < FMath::Square(100.f))
+            {
+                FNavLocation Patrol;
+                auto* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+                if (!Nav || !Nav->GetRandomReachablePointInRadius(Origin,1800.f,Patrol)) return;
+                Goal = Patrol.Location;
+            }
+            const auto* Area = ATriggerCombatArea::Find(GetWorld());
+            if (!Area || Area->ContainsLocation(Goal))
+            {
+                FAIMoveRequest Request(Goal);
+                Request.SetAcceptanceRadius(35.f);
+                Request.SetUsePathfinding(true);
+                Request.SetAllowPartialPath(false);
+                Request.SetCanStrafe(true);
+                FNavPathSharedPtr Route;
+                MoveTo(Request,&Route);
+                if (Area && Route && Route->GetPathPoints().ContainsByPredicate(
+                    [Area](const FNavPathPoint& Point){ return !Area->ContainsLocation(Point.Location); }))
+                    StopMovement();
+            }
         }
     }
-    Self->AddMovementInput(WalkDirection, AimTarget.IsValid() ? .55f : .7f);
+    const FVector Look = AimTarget.IsValid() ? SearchLocation-Self->GetPawnViewLocation() : Self->GetVelocity().GetSafeNormal2D();
+    if (!Look.IsNearlyZero())
+    {
+        const FRotator Facing = FMath::RInterpConstantTo(Self->GetActorRotation(), FRotator(0,Look.Rotation().Yaw,0), Dt, 220.f);
+        Self->SetActorRotation(Facing);
+        SetControlRotation(FRotator(Look.Rotation().Pitch,Facing.Yaw,0));
+    }
+
 }
