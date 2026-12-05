@@ -381,24 +381,76 @@ void ATriggerCombatController::ShowResults()
 void ATriggerBotController::Tick(float Dt)
 {
     Super::Tick(Dt);
-    if (!HasAuthority() || GetWorld()->TimeSeconds < NextThink) return;
-    NextThink=GetWorld()->TimeSeconds+.3f;
-    auto* Self=Cast<ARifleViewCharacter>(GetPawn());
-    if (!ATriggerMatchState::AllowsCombat(GetWorld())) { StopMovement(); ClearFocus(EAIFocusPriority::Gameplay); return; }
-    if (!Self || Self->Health <= 0) return;
-    ARifleViewCharacter* Target=nullptr;
-    float Distance=FMath::Square(5000.f);
-    for (TActorIterator<ARifleViewCharacter> It(GetWorld()); It; ++It)
-        if (*It != Self && It->Health > 0 && It->GetController() && FVector::DistSquared(Self->GetActorLocation(),It->GetActorLocation()) < Distance)
-        { Target=*It; Distance=FVector::DistSquared(Self->GetActorLocation(),It->GetActorLocation()); }
-    if (!Target) return;
-    SetFocus(Target);
-    if (LineOfSightTo(Target))
+    auto* Self = Cast<ARifleViewCharacter>(GetPawn());
+    if (!HasAuthority() || !Self || Self->Health <= 0 || !ATriggerMatchState::AllowsCombat(GetWorld()))
     {
-        StopMovement();
-        Self->SetActorRotation(FRotator(0,GetControlRotation().Yaw,0));
-        if (Self->MagazineAmmo==0) Self->Reload();
-        else { SetControlRotation((Target->GetActorLocation()-(Self->GetActorLocation()+FVector(0,0,60))).Rotation()+FRotator(FMath::FRandRange(-1.5,1.5),FMath::FRandRange(-1.5,1.5),0)); Self->Fire(); }
+        AimTarget.Reset();
+        WalkDirection = FVector::ZeroVector;
+        NextStep = 0;
+        return;
     }
-    else MoveToActor(Target,500);
+    const float Now = GetWorld()->GetTimeSeconds();
+    const FVector Origin = Self->GetActorLocation();
+    if (Now >= NextThink)
+    {
+        NextThink = Now + .13f;
+        ARifleViewCharacter* Target = nullptr;
+        double Best = FMath::Square(5000.);
+        for (TActorIterator<ARifleViewCharacter> It(GetWorld()); It; ++It)
+        {
+            if (*It == Self || It->Health <= 0 || !It->GetController() || It->ProtectionEndsAt > Now) continue;
+            const FVector Offset = It->GetActorLocation() - Origin;
+            const double Distance = Offset.SizeSquared();
+            if (Distance > FMath::Square(5000.)) continue;
+            if (Distance > FMath::Square(350.) && FVector::DotProduct(Self->GetActorForwardVector(), Offset.GetSafeNormal2D()) < .25f) continue;
+            const double Priority = Distance * (*It == AimTarget.Get() ? .65 : 1.);
+            if (Priority < Best && LineOfSightTo(*It))
+            {
+                Best = Priority;
+                Target = *It;
+            }
+        }
+        if (AimTarget.Get() != Target)
+        {
+            AimTarget = Target;
+            NextShot = Now + FMath::FRandRange(.35f,.7f);
+            BurstRemaining = 0;
+            NextStep = Now;
+        }
+        if (Target)
+        {
+            const FRotator Aim = (Target->GetActorLocation() - Self->GetPawnViewLocation()).Rotation();
+            const FRotator Facing = FMath::RInterpConstantTo(Self->GetActorRotation(), FRotator(0,Aim.Yaw,0), .13f, 200.f);
+            Self->SetActorRotation(Facing);
+            SetControlRotation(Facing);
+            if (Self->MagazineAmmo == 0) Self->Reload();
+            else if (!Self->bReloading && Now >= NextShot && FMath::Abs(FMath::FindDeltaAngleDegrees(Facing.Yaw,Aim.Yaw)) < 6.f)
+            {
+                if (!BurstRemaining) BurstRemaining = FMath::RandRange(2,4);
+                SetControlRotation(Aim + FRotator(FMath::FRandRange(-1.1f,1.1f),FMath::FRandRange(-1.5f,1.5f),0));
+                Self->Fire();
+                NextShot = Now + (--BurstRemaining ? .13f : FMath::FRandRange(.45f,.95f));
+            }
+        }
+        if (Now >= NextStep)
+        {
+            NextStep = Now + FMath::FRandRange(.8f,1.6f);
+            const float Turn = Target ? (FMath::RandBool() ? 90.f : -90.f) : FMath::FRandRange(-85.f,85.f);
+            WalkDirection = Self->GetActorForwardVector().RotateAngleAxis(Turn,FVector::UpVector);
+            if (!Target) Self->SetActorRotation(WalkDirection.Rotation());
+        }
+        const FVector Ahead = Origin + WalkDirection * 130.f;
+        FCollisionQueryParams Query(SCENE_QUERY_STAT(BotStep),false,Self);
+        FHitResult Ground;
+        const bool bBlocked = GetWorld()->LineTraceTestByChannel(Origin,Ahead,ECC_Visibility,Query);
+        const auto* Area = ATriggerCombatArea::Find(GetWorld());
+        if (bBlocked || !GetWorld()->LineTraceSingleByChannel(Ground,Ahead,Ahead-FVector(0,0,155),ECC_Visibility,Query)
+            || !Self->GetCharacterMovement()->IsWalkable(Ground)
+            || (Area && !Area->ContainsLocation(Ahead)))
+        {
+            WalkDirection = FVector::ZeroVector;
+            NextStep = Now;
+        }
+    }
+    Self->AddMovementInput(WalkDirection, AimTarget.IsValid() ? .55f : .7f);
 }

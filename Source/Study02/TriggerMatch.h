@@ -22,6 +22,7 @@ class STUDY02_API ATriggerMatchState : public AGameStateBase
 {
     GENERATED_BODY()
 public:
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Match") FText ModeDisplayName = NSLOCTEXT("TriggerMatch", "FreeForAll", "개인전");
     UPROPERTY(Replicated, BlueprintReadOnly) ETriggerMatchPhase Phase = ETriggerMatchPhase::Countdown;
     UPROPERTY(Replicated, BlueprintReadOnly) double PhaseEndsAt = 0;
     UPROPERTY(Replicated, BlueprintReadOnly) int32 KillLimit = 30;

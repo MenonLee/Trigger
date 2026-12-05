@@ -76,6 +76,8 @@ ARifleViewCharacter::ARifleViewCharacter()
     ThirdPersonWeapon->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     static ConstructorHelpers::FObjectFinder<USkeletalMesh> Body(TEXT("/Game/Assets/Characters/Quantum/Mesh/SKM_QuantumCharacter"));
     GetMesh()->SetSkeletalMesh(Body.Object);
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Rim(TEXT("/Game/Game/Characters/M_OpponentRim"));
+    OpponentRim = Rim.Object;
     static ConstructorHelpers::FObjectFinder<UPhysicsAsset> Physics(TEXT("/Game/Assets/Characters/Quantum/Mesh/PA_QuantumCharacter"));
     GetMesh()->SetPhysicsAsset(Physics.Object);
     GetMesh()->SetAnimInstanceClass(URifleBodyAnimInstance::StaticClass());
@@ -141,6 +143,8 @@ void ARifleViewCharacter::TogglePerspective()
 void ARifleViewCharacter::ApplyPerspective()
 {
     const bool bFirstPerson = Health > 0 && IsLocallyControlled() && !bThirdPerson;
+    const bool bShowRim = GetNetMode() != NM_DedicatedServer && Health > 0 && !(IsPlayerControlled() && IsLocallyControlled());
+    GetMesh()->SetOverlayMaterial(bShowRim ? OpponentRim.Get() : nullptr);
     GetMesh()->SetOwnerNoSee(bFirstPerson);
     ThirdPersonWeapon->SetOwnerNoSee(bFirstPerson);
     for (USkeletalMeshComponent* Component : {FirstPersonHands.Get(), FirstPersonWeapon.Get(), FirstPersonGloves.Get()})
@@ -262,6 +266,7 @@ void ARifleViewCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
     DOREPLIFETIME(ARifleViewCharacter, MagazineAmmo);
     DOREPLIFETIME(ARifleViewCharacter, bReloading);
     DOREPLIFETIME_CONDITION(ARifleViewCharacter, OutOfBoundsDeadline, COND_OwnerOnly);
+    DOREPLIFETIME_CONDITION(ARifleViewCharacter, ProtectionEndsAt, COND_OwnerOnly);
     DOREPLIFETIME_CONDITION(ARifleViewCharacter, bAiming, COND_SkipOwner);
     DOREPLIFETIME_CONDITION(ARifleViewCharacter, bSprinting, COND_SkipOwner);
 }
@@ -378,8 +383,13 @@ void ARifleViewCharacter::OnRep_Magazine()
 float ARifleViewCharacter::TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser)
 {
     if (!ATriggerMatchState::AllowsCombat(GetWorld()) || !HasAuthority() || Health <= 0 || !FMath::IsFinite(DamageAmount) || DamageAmount <= 0) return 0;
+    if (!bApplyingBoundaryDamage && GetWorld()->GetTimeSeconds() < ProtectionEndsAt) return 0;
     const float Applied = FMath::Clamp(Super::TakeDamage(DamageAmount, DamageEvent, EventInstigator, DamageCauser), 0.f, Health);
+    if (Applied <= 0.f) return 0.f;
     Health -= Applied;
+    const APawn* Attacker = EventInstigator ? EventInstigator->GetPawn() : nullptr;
+    if (Attacker && Attacker != this && IsPlayerControlled())
+        ClientShowHit((Attacker->GetActorLocation()-GetActorLocation()).GetSafeNormal2D());
     OnRep_Health();
     ForceNetUpdate();
     if (Health <= 0)
@@ -391,6 +401,17 @@ float ARifleViewCharacter::TakeDamage(float DamageAmount, const FDamageEvent& Da
         GetWorldTimerManager().SetTimer(RespawnTimer, this, &ARifleViewCharacter::Respawn, 3.f, false);
     }
     return Applied;
+}
+
+void ARifleViewCharacter::ClientShowHit_Implementation(FVector_NetQuantizeNormal SourceDirection)
+{
+    LastHitTime = GetWorld()->GetTimeSeconds();
+    LastHitDirection = SourceDirection;
+}
+
+float ARifleViewCharacter::HitFeedbackOpacity() const
+{
+    return FMath::Clamp((LastHitTime + .65 - GetWorld()->GetTimeSeconds()) / .50, 0., 1.);
 }
 
 void ARifleViewCharacter::OnRep_Health()
@@ -441,7 +462,10 @@ void ARifleViewCharacter::UpdateCombatArea(bool Inside)
     const float Now=GetWorld()->GetGameState()->GetServerWorldTimeSeconds();
     if (OutOfBoundsDeadline==0) { OutOfBoundsDeadline=Now+4.f; ForceNetUpdate(); }
     else if (Now>=OutOfBoundsDeadline)
+    {
+        TGuardValue<bool> BoundaryDamage(bApplyingBoundaryDamage,true);
         UGameplayStatics::ApplyDamage(this,Health,nullptr,nullptr,UDamageType::StaticClass());
+    }
 }
 
 void ARifleViewCharacter::Respawn()
@@ -458,6 +482,11 @@ void ARifleViewCharacter::Respawn()
         Player->Possess(this);
         GetWorldTimerManager().SetTimer(RespawnTimer, this, &ARifleViewCharacter::Respawn, 1.f, false);
         return;
+    }
+    if (auto* NewPawn = Cast<ARifleViewCharacter>(Player->GetPawn()))
+    {
+        NewPawn->ProtectionEndsAt = GetWorld()->GetTimeSeconds() + 5.f;
+        NewPawn->ForceNetUpdate();
     }
     SetLifeSpan(FMath::Max(.1f,10.f-(GetWorld()->GetTimeSeconds()-DeathTime)));
 }

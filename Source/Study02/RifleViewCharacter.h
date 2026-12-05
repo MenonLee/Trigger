@@ -27,7 +27,10 @@ public:
     UPROPERTY(ReplicatedUsing=OnRep_Magazine, BlueprintReadOnly, Category="Combat") int32 MagazineAmmo = 30;
     UPROPERTY(Replicated, BlueprintReadOnly, Category="Combat") bool bReloading = false;
     UPROPERTY(Replicated, BlueprintReadOnly, Category="Combat") float OutOfBoundsDeadline = 0;
+    UPROPERTY(Replicated, BlueprintReadOnly, Category="Combat") float ProtectionEndsAt = 0;
     void UpdateCombatArea(bool Inside);
+    float HitFeedbackOpacity() const;
+    FVector HitSourceDirection() const { return LastHitDirection; }
 
     UFUNCTION(BlueprintCallable) void TogglePerspective();
     UPROPERTY(ReplicatedUsing=OnRep_Stance, BlueprintReadOnly) bool bAiming = false;
@@ -42,6 +45,9 @@ private:
     UFUNCTION(Server, Reliable) void ServerSetStance(bool Aiming, bool Sprinting);
     UFUNCTION(NetMulticast, Unreliable) void MulticastFire(bool Aimed);
     UFUNCTION(NetMulticast, Reliable) void MulticastReload(bool Empty);
+    UFUNCTION(Client, Unreliable) void ClientShowHit(FVector_NetQuantizeNormal SourceDirection);
+    double LastHitTime = -1000.;
+    FVector LastHitDirection = FVector::ZeroVector;
     UFUNCTION() void OnRep_Health();
     UFUNCTION() void OnRep_Magazine();
     UFUNCTION() void OnRep_Stance();
@@ -51,6 +57,7 @@ private:
     FTimerHandle RespawnTimer;
     double NextShotTime = 0;
     bool bDeathPresented = false;
+    bool bApplyingBoundaryDamage = false;
     bool bMatchMovementLocked = false;
     float DeathTime = 0;
     UPROPERTY() TObjectPtr<class UInputAction> ShootAction;
@@ -60,6 +67,7 @@ private:
     UPROPERTY() TArray<TObjectPtr<class UAnimMontage>> CombatMontages;
     UPROPERTY() TSubclassOf<class UCameraShakeBase> ShootShake;
     UPROPERTY() TObjectPtr<class UMaterialInterface> MetalImpact;
+    UPROPERTY() TObjectPtr<class UMaterialInterface> OpponentRim;
     UPROPERTY() TObjectPtr<class UMaterialInterface> WoodImpact;
     UPROPERTY(Transient) TObjectPtr<UCameraComponent> ViewCamera;
     UPROPERTY(Transient) TObjectPtr<USkeletalMeshComponent> FirstPersonWeapon;

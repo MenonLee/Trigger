@@ -139,4 +139,9 @@ public:
     virtual void Tick(float Dt) override;
 private:
     float NextThink = 0;
+    float NextShot = 0;
+    float NextStep = 0;
+    int32 BurstRemaining = 0;
+    FVector WalkDirection = FVector::ZeroVector;
+    TWeakObjectPtr<class ARifleViewCharacter> AimTarget;
 };

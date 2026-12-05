@@ -103,6 +103,37 @@ void ARifleHUD::DrawHUD()
             DrawTexture(Texture,Left*Scale,Top*Scale,Width*Fraction*Scale,Height*Scale,
                 0,0,Fraction,1,Tint,BLEND_Translucent,1,false,Angle,FVector2D(.5f,.5f));
     };
+    const float HitOpacity = Character->HitFeedbackOpacity();
+    if (HitOpacity > 0.f)
+    {
+        // Fade inward from the edges, leaving the sight picture clear.
+        constexpr int32 Bands = 16;
+        const float Band = H * .055f / Bands;
+        for (int32 I=0; I<Bands; ++I)
+        {
+            const float Inset=I*Band;
+            const float Falloff=1.f-static_cast<float>(I)/Bands;
+            const FLinearColor Color(.58f,.027f,.012f,.55f*HitOpacity*Falloff*Falloff);
+            Rect(Inset,Inset,W-2*Inset,Band,Color);
+            Rect(Inset,H-Inset-Band,W-2*Inset,Band,Color);
+            Rect(Inset,Inset+Band,Band,H-2*(Inset+Band),Color);
+            Rect(W-Inset-Band,Inset+Band,Band,H-2*(Inset+Band),Color);
+        }
+        const FVector Source=Character->HitSourceDirection();
+        if (!Source.IsNearlyZero())
+        {
+            const double Bearing=Source.Rotation().Yaw-PlayerOwner->GetControlRotation().Yaw;
+            const FVector2D Center(X,Y);
+            const FVector2D Radius(0,-86*Scale);
+            FVector2D Previous=Center+Radius.GetRotated(Bearing-24);
+            for (int32 Degree=-18; Degree<=24; Degree+=6)
+            {
+                const FVector2D Next=Center+Radius.GetRotated(Bearing+Degree);
+                DrawLine(Previous.X,Previous.Y,Next.X,Next.Y,FLinearColor(.94f,.09f,.035f,HitOpacity),4*Scale);
+                Previous=Next;
+            }
+        }
+    }
     const APlayerState* Player = PlayerOwner->PlayerState;
     const AGameStateBase* Match = GetWorld()->GetGameState();
     const int32 Kills = Player ? FMath::RoundToInt(Player->GetScore()) : 0;
@@ -123,6 +154,11 @@ void ARifleHUD::DrawHUD()
         return;
     }
     Text(FString::Printf(TEXT("%d위  ·  %d킬"),Rank,Kills),W*.5f,84,1.1f,White,true);
+    if (Character->Health > 0 && Match && Character->ProtectionEndsAt > Match->GetServerWorldTimeSeconds())
+    {
+        const int32 Seconds = FMath::CeilToInt(Character->ProtectionEndsAt - Match->GetServerWorldTimeSeconds());
+        Text(FString::Printf(TEXT("리스폰 보호  %d초"), Seconds), W*.5f, 112, 1.f, Amber, true);
+    }
     if (Character->Health>0 && Character->OutOfBoundsDeadline>0 && Match)
     {
         const FLinearColor Warning(1.f,.3f,.16f);
@@ -253,52 +289,69 @@ void ARifleHUD::DrawScoreboard()
     const float Scale = FMath::Min(Canvas->ClipX / 1920.f, Canvas->ClipY / 1080.f);
     if (Scale <= 0) return;
     const float W = Canvas->ClipX / Scale, H = Canvas->ClipY / Scale;
-    const float Left = (W - 1160) * .5f, Top = (H - 640) * .5f;
-    const FLinearColor White(.92f,.87f,.75f), Muted(.62f,.63f,.6f), Amber(.95f,.57f,.12f);
-    auto Rect = [&](float X,float Y,float Width,float Height,FLinearColor Color)
-    { DrawRect(Color,X*Scale,Y*Scale,Width*Scale,Height*Scale); };
-    auto Label = [&](FString Value,float X,float Y,int32 Size,FLinearColor Color,float MaxWidth=0.f)
+    constexpr float Width=1160, Height=548, Inset=22, RowHeight=61;
+    const float Left=(W-Width)*.5f, Top=(H-Height)*.5f;
+    const FLinearColor White(.95f,.86f,.69f), Amber(1.f,.46f,.025f);
+    auto Rect = [&](float X,float Y,float WidthPx,float HeightPx,FLinearColor Color)
+    { DrawRect(Color,X*Scale,Y*Scale,FMath::Max(1.f,WidthPx*Scale),FMath::Max(1.f,HeightPx*Scale)); };
+    const auto Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+    auto Label = [&](FString Value,float X,float Y,int32 Size,FLinearColor Color,float MaxWidth=0.f,bool Center=false)
     {
-        const FSlateFontInfo Font = TriggerMenuStyle::Font(FMath::Max(1,FMath::RoundToInt(Size*Scale)),Size>=26);
-        const auto Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+        const FSlateFontInfo Font=TriggerMenuStyle::MenuFont(FMath::Max(1,FMath::RoundToInt(Size*Scale)),Size>=30);
         if (MaxWidth>0 && Measure->Measure(Value,Font).X>MaxWidth*Scale)
         {
             while (!Value.IsEmpty() && Measure->Measure(Value+TEXT("…"),Font).X>MaxWidth*Scale) Value.LeftChopInline(1);
             Value+=TEXT("…");
         }
         FCanvasTextItem Item(FVector2D(FMath::RoundToFloat(X*Scale),FMath::RoundToFloat(Y*Scale)),FText::FromString(Value),Font,Color);
+        Item.bCentreX=Center;
+        Item.bCentreY=true;
         Item.Font=GEngine->GetMediumFont();
         Canvas->DrawItem(Item);
     };
-    Rect(0,0,W,H,FLinearColor(0,0,0,.32f));
-    Rect(Left,Top,1160,640,FLinearColor(.025f,.03f,.03f,.92f));
-    Rect(Left,Top,1160,2,Amber);
-    Label(TEXT("점수판"),Left+36,Top+26,32,White);
+    Rect(0,0,W,H,FLinearColor(0,0,0,.18f));
+    Rect(Left,Top,Width,Height,FLinearColor(.012f,.010f,.007f,.78f));
+    const FLinearColor Frame(.93f,.82f,.62f,.75f), Rule(.88f,.81f,.69f,.38f);
+    Rect(Left,Top,Width,1.5f,Frame);
+    Rect(Left,Top+Height,Width,1.5f,Frame);
+    Rect(Left,Top,1.5f,Height,Frame);
+    Rect(Left+Width,Top,1.5f,Height,Frame);
+    Label(Match->ModeDisplayName.ToString(),Left+38,Top+39,34,White,151);
+    for (int32 I=-5;I<=5;++I)
+    {
+        const float TickHeight=I%5==0 ? 16.f : 10.f;
+        Rect(W*.5f+I*13,Top+39-TickHeight*.5f,2,TickHeight,Amber);
+    }
     const int32 Seconds=Match->SecondsLeft();
-    Label(FString::Printf(TEXT("개인전  ·  %d명"),Players.Num()),Left+36,Top+84,16,Muted);
-    Label(FString::Printf(TEXT("%02d:%02d"),Seconds/60,Seconds%60),Left+970,Top+36,28,White);
-    const float Columns[]={Left+36,Left+140,Left+710,Left+860,Left+1010};
+    Label(FString::Printf(TEXT("%02d:%02d"),Seconds/60,Seconds%60),Left+1080,Top+39,26,White,0,true);
+    Rect(Left+Inset,Top+78,Width-2*Inset,2,Frame);
+    const float Columns[]={Left+86,Left+193,Left+739,Left+883,Left+1058};
     const TCHAR* Titles[]={TEXT("순위"),TEXT("플레이어"),TEXT("킬"),TEXT("데스"),TEXT("핑")};
-    for (int32 I=0;I<5;++I) Label(Titles[I],Columns[I],Top+140,16,Muted);
-    Rect(Left+36,Top+183,1088,1,FLinearColor(1,1,1,.16f));
+    for (int32 I=0;I<5;++I) Label(Titles[I],Columns[I],Top+113,23,White,0,I!=1);
+    Rect(Left+Inset,Top+148,Width-2*Inset,1,Rule);
     int32 Rank=1;
-    // Rooms are capped at six participants by TriggerCombatMode::PreLogin.
     for (int32 I=0;I<FMath::Min(Players.Num(),6);++I)
     {
         const APlayerState* P=Players[I];
         if (I && P->GetScore()!=Players[I-1]->GetScore()) Rank=I+1;
         const bool Local=P==PlayerOwner->PlayerState;
-        const float Y=Top+192+I*58;
-        const FLinearColor Color=Local?Amber:White;
-        if (Local) { Rect(Left+20,Y,1120,56,FLinearColor(.95f,.57f,.12f,.09f)); Rect(Left+20,Y,3,56,Amber); }
-        Label(FString::Printf(TEXT("%02d"),Rank),Columns[0],Y+12,20,Color);
-        Label(P->GetPlayerName()+(Local?TEXT("  · 나"):TEXT("")),Columns[1],Y+12,20,Color,520);
-        Label(FString::FromInt(FMath::RoundToInt(P->GetScore())),Columns[2],Y+12,20,Color);
+        const float Y=Top+148+I*RowHeight, Mid=Y+RowHeight*.5f;
+        const int32 Kills=FMath::RoundToInt(P->GetScore());
+        if (Local)
+        {
+            Label(FString::Printf(TEXT("%d위  ·  %d킬"),Rank,Kills),Left+202,Top+39,23,Amber);
+            Rect(Left+Inset,Y,Width-2*Inset,RowHeight,FLinearColor(.6f,.30f,.035f,.21f));
+            Rect(Left+Inset,Y,4,RowHeight,Amber);
+            Label(TEXT("▶"),Left+48,Mid,15,Amber,0,true);
+        }
+        Label(FString::FromInt(Rank),Columns[0],Mid,24,White,0,true);
+        Label(P->GetPlayerName(),Columns[1],Mid,24,Local?Amber:White,470);
+        Label(FString::FromInt(Kills),Columns[2],Mid,24,White,0,true);
         const auto* State=Cast<ATriggerPlayerState>(P);
-        Label(FString::FromInt(State?State->Deaths:0),Columns[3],Y+12,20,Color);
-        Label(P->IsABot()?TEXT("BOT"):FString::Printf(TEXT("%d ms"),FMath::RoundToInt(P->GetPingInMilliseconds())),Columns[4],Y+15,16,Muted);
+        Label(FString::FromInt(State?State->Deaths:0),Columns[3],Mid,24,White,0,true);
+        Label(P->IsABot()?TEXT("—"):FString::Printf(TEXT("%dms"),FMath::RoundToInt(P->GetPingInMilliseconds())),Columns[4],Mid,24,White,0,true);
+        Rect(Left+Inset,Y+RowHeight,Width-2*Inset,1,Rule);
     }
-    Label(TEXT("TAB  놓아서 닫기  ·  게임은 계속 진행됩니다"),Left+36,Top+590,15,Muted);
     if (const auto* Pawn=Cast<ARifleViewCharacter>(PlayerOwner->GetPawn()); Pawn && Pawn->Health>0 && Pawn->OutOfBoundsDeadline>0)
         Label(FString::Printf(TEXT("전투 구역으로 복귀하세요  %d"),FMath::Clamp(FMath::CeilToInt(Pawn->OutOfBoundsDeadline-Match->GetServerWorldTimeSeconds()),0,4)),Left+36,Top+550,18,FLinearColor(1,.3f,.16f));
 }
