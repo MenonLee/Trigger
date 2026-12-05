@@ -143,7 +143,7 @@ void STriggerMenu::Build()
             .BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0,0,0,.68f))
             .Padding(FMargin(32,24))[SAssignNew(Table,SVerticalBox)]]];
         Table->AddSlot().AutoHeight().Padding(0,0,0,20)[SNew(SHorizontalBox)
-            +SHorizontalBox::Slot().FillWidth(1)[Label(TEXT("방 목록"),32)]
+            +SHorizontalBox::Slot().FillWidth(1)[Label(Session->UsesEOS() ? TEXT("인터넷 방 목록") : TEXT("방 목록"),32)]
             +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,12,0)[Label(TEXT("닉네임"),16)]
             +SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(200)[SNew(SEditableTextBox).Style(&TriggerMenuStyle::Input()).Text(FText::FromString(Session->Nickname))
                 .OnTextCommitted_Lambda([Weak](const FText& T,ETextCommit::Type){if(Weak.IsValid()) { auto* S=Weak->GetGameInstance()->GetSubsystem<UTriggerSessions>(); S->Nickname=UTriggerSessions::CleanName(T.ToString(),TEXT("PLAYER")); }})]]
@@ -155,7 +155,7 @@ void STriggerMenu::Build()
             +SHorizontalBox::Slot().FillWidth(.2f)[Label(TEXT("상태"),16)]];
         Table->AddSlot().AutoHeight().Padding(0,14)[Line()];
         Table->AddSlot().FillHeight(1)[SNew(SScrollBox)+SScrollBox::Slot()[SAssignNew(Rows,SVerticalBox)]];
-        Footer->AddSlot().AutoWidth().Padding(8,0)[Button(TEXT("IP 직접 연결"),[Navigate]{Navigate(4);})];
+        if (!Session->UsesEOS()) Footer->AddSlot().AutoWidth().Padding(8,0)[Button(TEXT("IP 직접 연결"),[Navigate]{Navigate(4);})];
         Footer->AddSlot().AutoWidth().Padding(8,0)[Button(TEXT("방 만들기"),[Navigate]{Navigate(3);})];
         Footer->AddSlot().AutoWidth()[SNew(SButton).ButtonStyle(&TriggerMenuStyle::Button(true)).ContentPadding(FMargin(28,12))
             .IsEnabled_Lambda([this,Weak]{return Weak.IsValid() && Selected>=0 && !Weak->GetGameInstance()->GetSubsystem<UTriggerSessions>()->Busy;})
@@ -221,9 +221,8 @@ void STriggerMenu::Refresh()
         Current=Session->Busy?TEXT("busy"):TEXT("idle");
         if(Session->Results) for(const auto& R:Session->Results->SearchResults)
         {
-            FString Name; int32 Bots=0; bool Playing=false;
+            FString Name; const int32 Bots=UTriggerSessions::RoomBotCount(R.Session.SessionSettings); bool Playing=false;
             R.Session.SessionSettings.Get(FName(TEXT("TRIGGER_ROOM")),Name);
-            R.Session.SessionSettings.Get(FName(TEXT("BOTS")),Bots);
             R.Session.SessionSettings.Get(FName(TEXT("PLAYING")),Playing);
             Current+=R.GetSessionIdStr()+Name+FString::FromInt(R.Session.NumOpenPublicConnections)+FString::FromInt(Bots)+FString::FromInt(Playing);
         }
@@ -232,13 +231,12 @@ void STriggerMenu::Refresh()
         Signature=Current;
         Rows->ClearChildren();
         if(!Session->Results || Session->Results->SearchResults.IsEmpty())
-        { Rows->AddSlot().AutoHeight().Padding(0,28)[Label(Session->Busy?TEXT("방을 찾고 있습니다..."):TEXT("검색된 방이 없습니다. 새 방을 만들거나 IP로 연결하세요."),16)];return; }
+        { Rows->AddSlot().AutoHeight().Padding(0,28)[Label(Session->Busy?TEXT("방을 찾고 있습니다..."):TEXT("검색된 방이 없습니다. 새 방을 만들거나 새로고침하세요."),16)];return; }
         for(int32 I=0;I<Session->Results->SearchResults.Num();++I)
         {
             const auto& R=Session->Results->SearchResults[I];
-            FString Name;int32 Bots=0;bool Playing=false;
+            FString Name;const int32 Bots=UTriggerSessions::RoomBotCount(R.Session.SessionSettings);bool Playing=false;
             R.Session.SessionSettings.Get(FName(TEXT("TRIGGER_ROOM")),Name);
-            R.Session.SessionSettings.Get(FName(TEXT("BOTS")),Bots);
             R.Session.SessionSettings.Get(FName(TEXT("PLAYING")),Playing);
             const int32 Count=6-R.Session.NumOpenPublicConnections+Bots;
             Rows->AddSlot().AutoHeight().Padding(0,2)[SNew(SButton).ButtonStyle(Selected==I ? &SelectedRoomStyle() : &TriggerMenuStyle::Button()).ContentPadding(FMargin(12,8)).IsEnabled(!Playing && Count<6)

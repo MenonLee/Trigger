@@ -2,8 +2,24 @@
 #include "TriggerMatch.h"
 #include "TriggerCombatArea.h"
 #include "Misc/AutomationTest.h"
+#include "Engine/Engine.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTriggerRoomTransport, "Trigger.Menu.RoomTransport", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTriggerRoomTransport::RunTest(const FString&)
+{
+    const bool EOS = GetDefault<UTriggerSessions>()->UsesEOS();
+    int32 Matches = 0;
+    for (const FNetDriverDefinition& Driver : GEngine->NetDriverDefinitions)
+    {
+        if (Driver.DefName != NAME_GameNetDriver) continue;
+        ++Matches;
+        TestEqual(TEXT("Room discovery and game transport use the same profile"), Driver.DriverClassName,
+            FName(EOS ? TEXT("/Script/SocketSubsystemEOS.NetDriverEOS") : TEXT("/Script/OnlineSubsystemUtils.IpNetDriver")));
+    }
+    TestEqual(TEXT("One game driver"), Matches, 1);
+    return true;
+}
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTriggerAreaRules, "Trigger.Match.CombatArea", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTriggerAreaRules::RunTest(const FString&)
 {

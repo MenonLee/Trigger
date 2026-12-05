@@ -3,4 +3,4 @@
 #include "Study02.h"
 #include "Modules/ModuleManager.h"
 
-IMPLEMENT_PRIMARY_GAME_MODULE( FDefaultGameModuleImpl, Study02, "Study02" );
+IMPLEMENT_PRIMARY_GAME_MODULE( FDefaultGameModuleImpl, Study02, "Trigger" );

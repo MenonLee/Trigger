@@ -12,7 +12,7 @@ cd Trigger
 git lfs pull
 ```
 
-UE 5.7 및 Unreal C++ 빌드 도구가 설치된 Visual Studio 환경에서 `Study02.uproject`를 엽니다. 필요하면 프로젝트 파일을 생성하고 `Study02Editor`를 Development Editor / Win64로 빌드합니다. 빌드 결과물과 캐시는 저장소에 포함하지 않습니다.
+UE 5.7 및 Unreal C++ 빌드 도구가 설치된 Visual Studio 환경에서 `Trigger.uproject`를 엽니다. 필요하면 프로젝트 파일을 생성하고 `TriggerEditor`를 Development Editor / Win64로 빌드합니다. 빌드 결과물과 캐시는 저장소에 포함하지 않습니다.
 
 ## 현재 작업 상태
 
@@ -30,6 +30,8 @@ UE 5.7 및 Unreal C++ 빌드 도구가 설치된 Visual Studio 환경에서 `Stu
 - 방 생성·검색·IP 직접 연결, 참가자 준비 동기화, 봇 추가/제거, 전투 맵 이동 및 나가기
 
 에디터의 호스트+클라이언트 2인 환경에서 양방향 피격, 체력 동기화, 벽에 의한 차단, 사망 및 리스폰 후 입력 복구를 확인했습니다. 상세 동작과 재검사 절차는 [체력·피해·리스폰](Docs/Combat.md)을 참고하세요. 별도 게임 프로세스 2개로 메뉴의 LAN 검색·참가·준비·전투 이동·방 종료 복귀도 확인했습니다. 메뉴 실행은 `Tools/Start-Menu.ps1`, 상세 내용은 [메뉴와 대기실](Docs/Menu.md)을 참고하세요. 승리 조건/경기 종료, 봇 전술 및 NavMesh 정비, 전체 패키징과 별도 PC LAN 통합 테스트는 후속 작업입니다.
+
+Windows에서 EOS 인터넷 방을 테스트하려면 [Epic 제품 설정 및 실행 방법](Docs/EOS.md)을 참고하세요.
 
 ## 협업
 

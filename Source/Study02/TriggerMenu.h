@@ -8,6 +8,7 @@
 #include "GameFramework/PlayerState.h"
 #include "AIController.h"
 #include "Interfaces/OnlineSessionInterface.h"
+#include "Interfaces/OnlineIdentityInterface.h"
 #include "TriggerMenu.generated.h"
 
 class FOnlineSessionSearch;
@@ -22,6 +23,8 @@ public:
     virtual void Deinitialize() override;
     void SetMenuMusic(bool Enabled);
     void PlayMenuTone(float Pitch = 1.f);
+    bool UsesEOS() const;
+    static int32 RoomBotCount(const class FOnlineSessionSettings& Settings);
     void Search();
     void Host(const FString& Name);
     void Join(int32 Index);
@@ -38,6 +41,9 @@ private:
     UPROPERTY() TSoftObjectPtr<class USoundWave> MenuTheme{FSoftObjectPath(TEXT("/Game/Game/Audio/Catalyst.Catalyst"))};
     UPROPERTY() TSoftObjectPtr<class USoundWave> MenuTone{FSoftObjectPath(TEXT("/Game/Game/Audio/Confirm.Confirm"))};
     UPROPERTY(Transient) TObjectPtr<class UAudioComponent> Music;
+    bool EnsureLogin(TFunction<void()> Resume);
+    IOnlineIdentityPtr LoginIdentity;
+    FDelegateHandle LoginHandle;
     void BindSessions();
     IOnlineSessionPtr BoundSessions;
     FDelegateHandle Created, Found, Joined, NetworkFailed, TravelFailed;

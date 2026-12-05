@@ -1,5 +1,5 @@
 param([string]$ServerAddress)
-$project=Join-Path (Split-Path $PSScriptRoot -Parent) 'Study02.uproject'
+$project=Join-Path (Split-Path $PSScriptRoot -Parent) 'Trigger.uproject'
 $editor='D:/UnrealEngine/UE_5.7/Engine/Binaries/Win64/UnrealEditor.exe'
 if (!(Test-Path -LiteralPath $editor)) { throw 'Set the installed UnrealEditor.exe path in this script.' }
 $destination='/Game/Game/Maps/PostApo_Rifle_Test?game=/Script/Study02.TriggerCombatMode?listen'

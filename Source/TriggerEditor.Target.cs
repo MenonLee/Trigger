@@ -3,11 +3,11 @@
 using UnrealBuildTool;
 using System.Collections.Generic;
 
-public class Study02Target : TargetRules
+public class TriggerEditorTarget : TargetRules
 {
-	public Study02Target(TargetInfo Target) : base(Target)
+	public TriggerEditorTarget(TargetInfo Target) : base(Target)
 	{
-		Type = TargetType.Game;
+		Type = TargetType.Editor;
 		DefaultBuildSettings = BuildSettingsVersion.V6;
 
 		ExtraModuleNames.AddRange( new string[] { "Study02" } );

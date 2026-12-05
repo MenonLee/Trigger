@@ -14,7 +14,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path $PSScriptRoot -Parent
-$project = Join-Path $projectRoot 'Study02.uproject'
+$project = Join-Path $projectRoot 'Trigger.uproject'
 if (!(Test-Path -LiteralPath $project -PathType Leaf)) {
     throw 'Place this script in the Tools folder of the Trigger project.'
 }

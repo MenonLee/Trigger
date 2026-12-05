@@ -4,6 +4,9 @@
 #include "Components/AudioComponent.h"
 #include "OnlineSubsystemUtils.h"
 #include "OnlineSessionSettings.h"
+#include "Online/OnlineSessionNames.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Kismet/GameplayStatics.h"
@@ -11,9 +14,46 @@
 static const FName RoomKey(TEXT("TRIGGER_ROOM"));
 static const FString MenuMap(TEXT("/Game/Game/Maps/Trigger_Menu"));
 
+bool UTriggerSessions::UsesEOS() const
+{
+    return FConfigCacheIni::GetCustomConfigString().Equals(TEXT("EOS"), ESearchCase::IgnoreCase);
+}
+
+bool UTriggerSessions::EnsureLogin(TFunction<void()> Resume)
+{
+    if (!UsesEOS()) return true;
+    auto* OSS = Online::GetSubsystem(GetWorld(), TEXT("EOS"));
+    LoginIdentity = OSS ? OSS->GetIdentityInterface() : nullptr;
+    if (!LoginIdentity)
+    {
+        Status = TEXT("EOS 초기화 실패 · 프로젝트의 Artifact 설정을 확인해 주세요.");
+        return false;
+    }
+    if (LoginIdentity->GetLoginStatus(0) == ELoginStatus::LoggedIn) return true;
+    Busy = true;
+    Status = TEXT("Epic 계정 로그인 중...");
+    LoginHandle = LoginIdentity->AddOnLoginCompleteDelegate_Handle(0, FOnLoginCompleteDelegate::CreateWeakLambda(this,
+        [this, Resume = MoveTemp(Resume)](int32 User, bool Ok, const FUniqueNetId& Id, const FString&)
+        {
+            LoginIdentity->ClearOnLoginCompleteDelegate_Handle(User, LoginHandle);
+            Busy = false;
+            if (!Ok) { Status = TEXT("Epic 로그인 실패 · 새로고침으로 다시 시도하세요."); return; }
+            if (auto* Local = GetGameInstance()->GetFirstGamePlayer())
+                Local->SetCachedUniqueNetId(FUniqueNetIdRepl(LoginIdentity->GetUniquePlayerId(User)));
+            Resume();
+        }));
+    if (!LoginIdentity->Login(0, FOnlineAccountCredentials(TEXT("accountportal"), TEXT(""), TEXT(""))) && LoginHandle.IsValid())
+    {
+        LoginIdentity->ClearOnLoginCompleteDelegate_Handle(0, LoginHandle);
+        Busy = false;
+        Status = TEXT("Epic 로그인을 시작하지 못했습니다.");
+    }
+    return false;
+}
+
 IOnlineSessionPtr UTriggerSessions::Sessions() const
 {
-    IOnlineSubsystem* OSS = Online::GetSubsystem(GetWorld(), TEXT("NULL"));
+    IOnlineSubsystem* OSS = Online::GetSubsystem(GetWorld(), UsesEOS() ? TEXT("EOS") : TEXT("NULL"));
     return OSS ? OSS->GetSessionInterface() : nullptr;
 }
 
@@ -64,7 +104,7 @@ void UTriggerSessions::BindSessions()
             {
                 Busy = false;
                 if (Results) Results->SearchResults.RemoveAll([](const FOnlineSessionSearchResult& R) { return !R.Session.SessionSettings.Settings.Contains(RoomKey); });
-                Status = Ok ? TEXT("검색 완료 · 같은 LAN의 방만 표시됩니다.") : TEXT("방 검색에 실패했습니다.");
+                Status = Ok ? (UsesEOS() ? TEXT("검색 완료 · 인터넷 방 목록") : TEXT("검색 완료 · 같은 LAN의 방만 표시됩니다.")) : TEXT("방 검색에 실패했습니다.");
             }));
         Joined = S->AddOnJoinSessionCompleteDelegate_Handle(FOnJoinSessionCompleteDelegate::CreateWeakLambda(this,
             [this](FName Name, EOnJoinSessionCompleteResult::Type Result)
@@ -115,6 +155,7 @@ void UTriggerSessions::PlayMenuTone(float Pitch)
 
 void UTriggerSessions::Deinitialize()
 {
+    if (LoginIdentity) LoginIdentity->ClearOnLoginCompleteDelegate_Handle(0, LoginHandle);
     if (IsValid(Music)) Music->Stop();
     if (auto S = BoundSessions)
     {
@@ -129,12 +170,17 @@ void UTriggerSessions::Deinitialize()
 
 void UTriggerSessions::Search()
 {
-    if (Busy) return;
+    if (Busy || !EnsureLogin([this]{ Search(); })) return;
     BindSessions();
     auto S = Sessions();
-    if (!S) { Status = TEXT("LAN 시스템을 사용할 수 없습니다."); return; }
+    if (!S) { Status = TEXT("방 서비스를 사용할 수 없습니다."); return; }
     Results = MakeShared<FOnlineSessionSearch>();
-    Results->bIsLanQuery = true;
+    Results->bIsLanQuery = !UsesEOS();
+    if (UsesEOS())
+    {
+        Results->QuerySettings.Set(SEARCH_LOBBIES, true, EOnlineComparisonOp::Equals);
+        Results->QuerySettings.Set(FName(TEXT("TRIGGER_FFA")), true, EOnlineComparisonOp::Equals);
+    }
     Results->MaxSearchResults = 50;
     Results->TimeoutInSeconds = 5;
     Busy = true;
@@ -144,14 +190,20 @@ void UTriggerSessions::Search()
 
 void UTriggerSessions::Host(const FString& Name)
 {
-    if (Busy) return;
+    if (Busy || !EnsureLogin([this, Name]{ Host(Name); })) return;
     BindSessions();
     auto S = Sessions();
-    if (!S) { Status = TEXT("LAN 시스템을 사용할 수 없습니다."); return; }
+    if (!S) { Status = TEXT("방 서비스를 사용할 수 없습니다."); return; }
     if (S->GetNamedSession(NAME_GameSession)) { Status = TEXT("이전 방을 정리 중입니다. 잠시 후 다시 시도해 주세요."); S->DestroySession(NAME_GameSession); return; }
     RoomName = CleanName(Name, TEXT("트리거 연습방"));
     FOnlineSessionSettings Settings;
-    Settings.bIsLANMatch = true;
+    Settings.bIsLANMatch = !UsesEOS();
+    Settings.bUseLobbiesIfAvailable = UsesEOS();
+    if (UsesEOS())
+    {
+        Settings.Set(FName(TEXT("TRIGGER_FFA")), true, EOnlineDataAdvertisementType::ViaOnlineService);
+        Settings.Set(SETTING_HOST_MIGRATION, false, EOnlineDataAdvertisementType::DontAdvertise);
+    }
     Settings.bShouldAdvertise = true;
     Settings.bAllowJoinInProgress = true;
     Settings.NumPublicConnections = 6;
@@ -163,15 +215,30 @@ void UTriggerSessions::Host(const FString& Name)
     if (!S->CreateSession(0, NAME_GameSession, Settings)) { Busy = false; Status = TEXT("방 생성을 시작하지 못했습니다."); }
 }
 
+int32 UTriggerSessions::RoomBotCount(const FOnlineSessionSettings& Settings)
+{
+    // EOS lobby searches return integer attributes as int64; NULL preserves int32.
+    const FName Key(TEXT("BOTS"));
+    const auto* Setting = Settings.Settings.Find(Key);
+    if (Setting && Setting->Data.GetType() == EOnlineKeyValuePairDataType::Int64)
+    {
+        int64 Count = 0;
+        Setting->Data.GetValue(Count);
+        return FMath::Clamp<int64>(Count, 0, 6);
+    }
+    int32 Count = 0;
+    Settings.Get(Key, Count);
+    return Count;
+}
+
 void UTriggerSessions::Join(int32 Index)
 {
-    if (Busy || !Results || !Results->SearchResults.IsValidIndex(Index)) return;
+    if (Busy || !Results || !Results->SearchResults.IsValidIndex(Index) || !EnsureLogin([this, Index]{ Join(Index); })) return;
     BindSessions();
     const auto& R = Results->SearchResults[Index];
     bool Playing = false;
-    int32 Bots = 0;
+    const int32 Bots = RoomBotCount(R.Session.SessionSettings);
     R.Session.SessionSettings.Get(FName(TEXT("PLAYING")), Playing);
-    R.Session.SessionSettings.Get(FName(TEXT("BOTS")), Bots);
     if (Playing || R.Session.NumOpenPublicConnections <= Bots) { Status = TEXT("참가 가능한 대기실을 선택해 주세요."); return; }
     if (auto S = Sessions())
     {

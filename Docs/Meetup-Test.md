@@ -1,6 +1,6 @@
 # TRIGGER 멀티플레이 테스트
 
-UE 5.7의 같은 Trigger 프로젝트 빌드를 사용한다. ZIP으로 전달받았다면 `Study02.uproject`가 있는 폴더에 압축을 푼다. 각 PC에서 프로젝트를 한 번 열어 Study02Editor 모듈이 빌드되어 있어야 한다.
+UE 5.7의 같은 Trigger 프로젝트 빌드를 사용한다. ZIP으로 전달받았다면 `Trigger.uproject`가 있는 폴더에 압축을 푼다. 각 PC에서 프로젝트를 한 번 열어 TriggerEditor 모듈이 빌드되어 있어야 한다.
 
 ## 만남 테스트 맵을 에디터에서 실행
 
