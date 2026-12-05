@@ -278,6 +278,11 @@ void ATriggerCombatMode::BeginPlay()
     State->KillLimit = FMath::Clamp(UGameplayStatics::GetIntOption(OptionsString,TEXT("KillLimit"),30),1,100);
     MatchSeconds = FMath::Clamp(UGameplayStatics::GetIntOption(OptionsString,TEXT("MatchSeconds"),600),10,3600);
     MatchBots = FMath::Clamp(UGameplayStatics::GetIntOption(OptionsString, TEXT("Bots"), 0),0,5);
+#if WITH_EDITOR
+    bReconPractice = GetWorld()->WorldType == EWorldType::PIE && GetNetMode() == NM_Standalone
+        && GetWorld()->GetMapName().EndsWith(TEXT("PostApo_Rifle_Test"))
+        && !UGameplayStatics::HasOption(OptionsString, TEXT("Bots"));
+#endif
     for (int32 I=0; I<MatchBots; ++I)
     {
         auto* Bot = GetWorld()->SpawnActor<ATriggerBotController>();
@@ -288,6 +293,34 @@ void ATriggerCombatMode::BeginPlay()
         }
     }
 }
+#if WITH_EDITOR
+void ATriggerCombatMode::SpawnReconTargets(APawn* Observer)
+{
+    for (const bool bNear : {true, false})
+    {
+        auto* Bot = GetWorld()->SpawnActor<ATriggerBotController>();
+        if (!Bot) continue;
+        Bot->SetActorTickEnabled(false);
+        if (Bot->PlayerState) Bot->PlayerState->SetPlayerName(bNear ? TEXT("BOT_NEAR") : TEXT("BOT_FAR"));
+        if (bNear)
+        {
+            const auto* Capsule = CastChecked<ACharacter>(Observer)->GetCapsuleComponent();
+            FCollisionQueryParams Params(SCENE_QUERY_STAT(ReconPracticeGround), true, Observer);
+            for (int32 Index = 0; Index < 8 && !Bot->GetPawn(); ++Index)
+            {
+                const FVector Offset = Observer->GetActorForwardVector().RotateAngleAxis(Index * 45.f, FVector::UpVector) * 950.f;
+                const FVector Point = Observer->GetActorLocation() + Offset;
+                FHitResult Hit;
+                if (!GetWorld()->LineTraceSingleByChannel(Hit, Point + FVector(0,0,350), Point - FVector(0,0,700), ECC_Visibility, Params)
+                    || Hit.ImpactNormal.Z < .75 || (CombatArea && !CombatArea->ContainsLocation(Hit.ImpactPoint))) continue;
+                const FVector Spawn = Hit.ImpactPoint + FVector(0,0,Capsule->GetScaledCapsuleHalfHeight()+5.f);
+                RestartPlayerAtTransform(Bot,FTransform((-Offset).Rotation(),Spawn));
+            }
+        }
+        if (!Bot->GetPawn()) RestartPlayer(Bot);
+    }
+}
+#endif
 ATriggerBotController::ATriggerBotController() { bWantsPlayerState=true; PrimaryActorTick.bCanEverTick=true; }
 void ATriggerBotController::OnPossess(APawn* InPawn)
 {
@@ -313,10 +346,27 @@ void ATriggerCombatMode::Tick(float Dt)
     const double Now = State->GetServerWorldTimeSeconds();
     if (State->Phase == ETriggerMatchPhase::Countdown && Now >= State->PhaseEndsAt)
     {
+#if WITH_EDITOR
+        if (bReconPractice)
+        {
+            auto* PC = GetWorld()->GetFirstPlayerController();
+            if (!PC || !PC->GetPawn()) return;
+            SpawnReconTargets(PC->GetPawn());
+        }
+#endif
         State->Phase = ETriggerMatchPhase::Playing;
         State->PhaseEndsAt = Now + MatchSeconds;
         State->ForceNetUpdate();
     }
+#if WITH_EDITOR
+    if (bReconPractice && State->Phase == ETriggerMatchPhase::Playing)
+    {
+        auto* PC = GetWorld()->GetFirstPlayerController();
+        auto* Observer = PC ? Cast<ARifleViewCharacter>(PC->GetPawn()) : nullptr;
+        if (Observer && Observer->Health > 0 && !Observer->bRadioReady && Observer->ReconScan.EndsAt == 0.)
+            Observer->GrantRadio();
+    }
+#endif
     if (State->Phase == ETriggerMatchPhase::Playing) CheckMatchEnd();
     if (State->Phase == ETriggerMatchPhase::Results && Now >= State->PhaseEndsAt)
     {

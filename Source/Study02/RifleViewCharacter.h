@@ -15,6 +15,15 @@ struct FRifleShotPing
     UPROPERTY() double ServerTime = -1.;
 };
 
+USTRUCT()
+struct FReconScan
+{
+    GENERATED_BODY()
+    UPROPERTY() double PulseTime = -1.;
+    UPROPERTY() double EndsAt = 0.;
+    UPROPERTY() TArray<FVector_NetQuantize> Contacts;
+};
+
 UCLASS()
 class STUDY02_API ARifleViewCharacter : public ACharacter
 {
@@ -31,6 +40,16 @@ public:
     UFUNCTION(BlueprintCallable) void Fire();
     UFUNCTION(BlueprintCallable) void Reload();
     UPROPERTY(Replicated) FRifleShotPing LastShotPing;
+    UPROPERTY(Replicated, BlueprintReadOnly) bool bRadioReady = false;
+    UPROPERTY(Replicated) FReconScan ReconScan;
+    static constexpr float ReconInterval = 3.f;
+    UPROPERTY(ReplicatedUsing=OnRep_RadioEarnedAt) double RadioEarnedAt = -1.;
+    UFUNCTION() void OnRep_RadioEarnedAt();
+    double RadioNoticeStart = -1.;
+    FText RadioSubtitle;
+    double RadioSubtitleEndsAt = 0.;
+    void CreditRadioKill();
+    void GrantRadio();
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat") float MaxHealth = 100.f;
     UPROPERTY(ReplicatedUsing=OnRep_Health, BlueprintReadOnly, Category="Combat") float Health = 100.f;
     UPROPERTY(ReplicatedUsing=OnRep_Magazine, BlueprintReadOnly, Category="Combat") int32 MagazineAmmo = 30;
@@ -59,6 +78,9 @@ private:
     UPROPERTY() TObjectPtr<class USoundWave> BodyHitSound;
     UPROPERTY() TObjectPtr<class USoundWave> HeadHitSound;
     UPROPERTY() TObjectPtr<class USoundWave> KillSound;
+    UPROPERTY() TObjectPtr<class USoundWave> RadioReadySound;
+    UPROPERTY() TObjectPtr<USoundWave> ReconRequestSound;
+    UPROPERTY() TObjectPtr<USoundWave> ReconCompleteSound;
     double LastHitTime = -1000.;
     FVector LastHitDirection = FVector::ZeroVector;
     UFUNCTION() void OnRep_Health();
@@ -68,6 +90,11 @@ private:
     UFUNCTION() void OnRep_Stance();
     void FinishReload();
     void Respawn();
+    uint8 LifeKills = 0;
+    FTimerHandle ReconTimer;
+    UFUNCTION(Server, Reliable) void ServerRequestRecon();
+    UFUNCTION(Client, Reliable) void ClientPlayRadio(class USoundWave* Sound);
+    void ScanReconContacts();
     void StartCrouchInput();
     void StopCrouchInput();
     virtual void OnStartCrouch(float HeightAdjust,float ScaledHeightAdjust) override;

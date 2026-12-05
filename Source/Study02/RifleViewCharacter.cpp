@@ -3,9 +3,11 @@
 #include "NiagaraSystem.h"
 #include "RifleBodyAnimInstance.h"
 #include "Sound/SoundWave.h"
+#include "Components/AudioComponent.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "RifleHUD.h"
 #include "RifleKillFeed.h"
+#include "EngineUtils.h"
 #include "TriggerMenu.h"
 #include "TriggerMatch.h"
 #include "PhysicsEngine/PhysicsAsset.h"
@@ -52,6 +54,9 @@ ARifleViewCharacter::ARifleViewCharacter()
     BodyHitSound = Wave(TEXT("ConfirmBody"));
     HeadHitSound = Wave(TEXT("ConfirmHead"));
     KillSound = Wave(TEXT("ConfirmKill"));
+    RadioReadySound = Wave(TEXT("ReconRadioReady"));
+    ReconRequestSound = Wave(TEXT("ReconRequest"));
+    ReconCompleteSound = Wave(TEXT("ReconComplete"));
     for (const TCHAR* Name : {TEXT("ImpactMetal"),TEXT("ImpactWood")}) Impacts.Add(Wave(Name));
     for (const TCHAR* Name : {TEXT("StepGravel0"),TEXT("StepGravel1"),TEXT("StepMetal0"),TEXT("StepMetal1"),TEXT("StepWood0"),TEXT("StepWood1")})
         Steps.Add(Wave(Name));
@@ -160,6 +165,7 @@ void ARifleViewCharacter::BeginPlay()
 void ARifleViewCharacter::SetupPlayerInputComponent(UInputComponent* Input)
 {
     Super::SetupPlayerInputComponent(Input);
+    Input->BindKey(EKeys::Three, IE_Pressed, this, &ARifleViewCharacter::ServerRequestRecon);
     Input->BindKey(EKeys::C, IE_Pressed, this, &ARifleViewCharacter::StartCrouchInput);
     Input->BindKey(EKeys::C, IE_Released, this, &ARifleViewCharacter::StopCrouchInput);
     Input->BindKey(EKeys::V, IE_Pressed, this, &ARifleViewCharacter::TogglePerspective);
@@ -345,6 +351,9 @@ void ARifleViewCharacter::UpdateSprintShake()
 void ARifleViewCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME_CONDITION(ARifleViewCharacter, bRadioReady, COND_OwnerOnly);
+    DOREPLIFETIME_CONDITION(ARifleViewCharacter, RadioEarnedAt, COND_OwnerOnly);
+    DOREPLIFETIME_CONDITION(ARifleViewCharacter, ReconScan, COND_OwnerOnly);
     DOREPLIFETIME(ARifleViewCharacter, Health);
     DOREPLIFETIME(ARifleViewCharacter, MagazineAmmo);
     DOREPLIFETIME_CONDITION(ARifleViewCharacter, LastShotPing, COND_SkipOwner);
@@ -532,6 +541,9 @@ float ARifleViewCharacter::TakeDamage(float DamageAmount, const FDamageEvent& Da
     ForceNetUpdate();
     if (Health <= 0)
     {
+        bRadioReady = false;
+        ReconScan = FReconScan();
+        GetWorldTimerManager().ClearTimer(ReconTimer);
         if (auto* Victim = GetPlayerState<ATriggerPlayerState>()) { ++Victim->Deaths; Victim->ForceNetUpdate(); }
         ARifleKillFeed::RecordKill(GetWorld(), EventInstigator ? EventInstigator->PlayerState.Get() : nullptr, GetPlayerState());
         GetWorldTimerManager().ClearTimer(ReloadTimer);
@@ -539,6 +551,71 @@ float ARifleViewCharacter::TakeDamage(float DamageAmount, const FDamageEvent& Da
         GetWorldTimerManager().SetTimer(RespawnTimer, this, &ARifleViewCharacter::Respawn, 3.f, false);
     }
     return Applied;
+}
+
+void ARifleViewCharacter::CreditRadioKill()
+{
+    if (HasAuthority() && Health > 0 && IsPlayerControlled() && LifeKills < 3 && ++LifeKills == 3)
+        GrantRadio();
+}
+
+void ARifleViewCharacter::GrantRadio()
+{
+    bRadioReady = true;
+    RadioEarnedAt = GetWorld()->GetTimeSeconds();
+    OnRep_RadioEarnedAt();
+    ForceNetUpdate();
+}
+
+void ARifleViewCharacter::OnRep_RadioEarnedAt()
+{
+    RadioNoticeStart = GetWorld()->GetTimeSeconds();
+    if (IsLocallyControlled() && IsPlayerControlled() && bRadioReady && Health > 0 && ATriggerMatchState::AllowsCombat(GetWorld()))
+        UGameplayStatics::PlaySound2D(this, RadioReadySound, .75f);
+}
+
+void ARifleViewCharacter::ClientPlayRadio_Implementation(USoundWave* Sound)
+{
+    if (!Sound || !IsLocallyControlled()) return;
+    RadioSubtitle = Sound->Subtitles.IsEmpty() ? FText::GetEmpty() : Sound->Subtitles[0].Text;
+    RadioSubtitleEndsAt = GetWorld()->GetAudioTimeSeconds() + Sound->GetDuration();
+    if (UAudioComponent* Radio = UGameplayStatics::CreateSound2D(this, Sound))
+    {
+        Radio->bSuppressSubtitles = true;
+        Radio->Play();
+    }
+}
+
+void ARifleViewCharacter::ServerRequestRecon_Implementation()
+{
+    if (!bRadioReady || Health <= 0 || !ATriggerMatchState::AllowsCombat(GetWorld())) return;
+    bRadioReady = false;
+    ReconScan.EndsAt = GetWorld()->GetTimeSeconds() + 20.0;
+    ClientPlayRadio(ReconRequestSound);
+    ScanReconContacts();
+}
+
+void ARifleViewCharacter::ScanReconContacts()
+{
+    const double Now = GetWorld()->GetTimeSeconds();
+    ReconScan.Contacts.Reset();
+    if (Now >= ReconScan.EndsAt || !ATriggerMatchState::AllowsCombat(GetWorld()))
+    {
+        if (Now >= ReconScan.EndsAt && ATriggerMatchState::AllowsCombat(GetWorld()))
+            ClientPlayRadio(ReconCompleteSound);
+        GetWorldTimerManager().ClearTimer(ReconTimer);
+        ReconScan = FReconScan();
+    }
+    else
+    {
+        ReconScan.PulseTime = Now;
+        for (TActorIterator<ARifleViewCharacter> It(GetWorld()); It; ++It)
+            if (*It != this && It->Health > 0 && It->GetController())
+                ReconScan.Contacts.Add(It->GetActorLocation());
+        const float NextDelay = FMath::Min<double>(ReconInterval, ReconScan.EndsAt - Now);
+        GetWorldTimerManager().SetTimer(ReconTimer, this, &ARifleViewCharacter::ScanReconContacts, NextDelay, false);
+    }
+    ForceNetUpdate();
 }
 
 void ARifleViewCharacter::RegenerateHealth()

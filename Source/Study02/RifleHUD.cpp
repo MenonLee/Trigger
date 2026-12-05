@@ -47,6 +47,10 @@ ARifleHUD::ARifleHUD()
 {
     static ConstructorHelpers::FObjectFinder<UMaterialInterface> Icon(TEXT("/Game/Game/UI/M_AK47_Icon"));
     RifleIcon = Icon.Object;
+    static ConstructorHelpers::FObjectFinder<UTexture2D> RadioAsset(TEXT("/Game/Game/UI/CombatHUD/T_ReconRadio"));
+    RadioIcon = RadioAsset.Object;
+    static ConstructorHelpers::FObjectFinder<UTexture2D> KeyAsset(TEXT("/Game/Game/UI/CombatHUD/T_ReconKey3"));
+    RadioKey = KeyAsset.Object;
     static ConstructorHelpers::FObjectFinder<UTexture2D> ArenaMapAsset(TEXT("/Game/Game/UI/CombatHUD/T_ArenaMap"));
     ArenaMap = ArenaMapAsset.Object;
     static ConstructorHelpers::FObjectFinder<UTexture2D> PlayerArrowAsset(TEXT("/Game/Game/UI/CombatHUD/T_PlayerArrow"));
@@ -65,7 +69,8 @@ ARifleHUD::ARifleHUD()
 void ARifleHUD::DrawHUD()
 {
     Super::DrawHUD();
-    if (Canvas && bShowHUD && IsScoreboardVisible()) { DrawScoreboard(); return; }
+    const bool bScoreboard = Canvas && bShowHUD && IsScoreboardVisible();
+    if (bScoreboard) DrawScoreboard();
     const auto* Character = PlayerOwner ? Cast<ARifleViewCharacter>(PlayerOwner->GetPawn()) : nullptr;
     if (!Canvas || !bShowHUD || !Character) return;
     const float X = Canvas->ClipX * .5f;
@@ -75,6 +80,32 @@ void ARifleHUD::DrawHUD()
     const float H = Canvas->ClipY / Scale;
     const FLinearColor White(.92f, .87f, .75f, .98f);
     const FLinearColor Amber(.95f, .57f, .12f, .98f);
+    if (GEngine->bSubtitlesEnabled && !GEngine->bSubtitlesForcedOff &&
+        GetWorld()->GetAudioTimeSeconds() < Character->RadioSubtitleEndsAt && !Character->RadioSubtitle.IsEmpty())
+    {
+        const FString Line = Character->RadioSubtitle.ToString();
+        FSlateFontInfo Font = TriggerMenuStyle::MenuFont(FMath::Max(1, FMath::RoundToInt(16.f * Scale)), true);
+        const auto Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+        const float Width = Measure->Measure(Line, Font).X;
+        const FVector2D Origin(FMath::RoundToFloat(X - Width * .5f), FMath::RoundToFloat(Canvas->ClipY * .74f));
+        const FLinearColor AllyBlue(.24f, .65f, 1.f);
+        auto DrawPart = [&](const FString& Part, float Offset, FLinearColor Color)
+        {
+            FCanvasTextItem Item(Origin + FVector2D(Offset, 0), FText::FromString(Part), Font, Color);
+            Item.Font = GEngine->GetMediumFont();
+            Item.EnableShadow(FLinearColor::Black, FVector2D(1.5f, 1.5f));
+            Canvas->DrawItem(Item);
+        };
+        int32 Colon;
+        if (Line.FindChar(TEXT(':'), Colon))
+        {
+            const FString Speaker = Line.Left(Colon + 1);
+            DrawPart(Speaker, 0, AllyBlue);
+            DrawPart(Line.Mid(Colon + 1), Measure->Measure(Speaker, Font).X, FLinearColor::White);
+        }
+        else DrawPart(Line, 0, FLinearColor::White);
+    }
+    if (bScoreboard) return;
     auto Rect = [&](float PX, float PY, float Width, float Height, FLinearColor Color)
     {
         DrawRect(Color, PX * Scale, PY * Scale, Width * Scale, Height * Scale);
@@ -175,6 +206,55 @@ void ARifleHUD::DrawHUD()
         Text(FString::FromInt(Seconds),W*.5f,H*.29f+44,1.8f,Warning,true);
     }
 
+    const FReconScan& Scan = Character->ReconScan;
+    const double ServerNow = Match ? Match->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+    const double NoticeAge = GetWorld()->GetTimeSeconds() - Character->RadioNoticeStart;
+    if (Character->RadioNoticeStart >= 0. && Character->bRadioReady && Character->Health > 0 && NoticeAge >= 0. && NoticeAge < 3.)
+    {
+        const float Opacity = 1.f - FMath::SmoothStep(2.4, 3., NoticeAge);
+        const float Center = W * .5f;
+        constexpr double ImpactTime = .24;
+        const float Travel = FMath::Min(NoticeAge / ImpactTime, 1.);
+        const float AfterImpact = FMath::Max(0., NoticeAge - ImpactTime);
+        const float Flash = NoticeAge >= ImpactTime ? 1.f - FMath::SmoothStep(0.f, .14f, AfterImpact) : 0.f;
+        const float Zoom = 1.f / (.08f + 1.08f * Travel * Travel)
+            + .23f * FMath::SmoothStep(0.f, .065f, AfterImpact)
+            - (.23f + 1.f / 1.16f - 1.f) * FMath::SmoothStep(.065f, .15f, AfterImpact);
+        const float Top = H * .15f;
+        const float Wing = 68.f + 32.f * Flash;
+        const FLinearColor Signal(Amber.R, Amber.G, Amber.B, Opacity);
+        Sprite(TextShade,Center-205,Top-12,410,108,FLinearColor(1,1,1,Opacity*Travel));
+        if (Flash > 0.f)
+        {
+            const float Spread = 18.f * (1.f - Flash);
+            for (float Side : {-1.f, 1.f})
+                for (float Rise : {-1.f, 1.f})
+                {
+                    const float StartX = Center + Side * (168.f + Spread);
+                    const float StartY = Top + 50.f + Rise * (6.f + Spread*.4f);
+                    DrawLine(StartX*Scale, StartY*Scale, (StartX+Side*24.f*Flash)*Scale,
+                        (StartY+Rise*10.f*Flash)*Scale, FLinearColor(1.f,.67f,.23f,Flash), 2.f*Scale);
+                }
+        }
+        const FVector Pivot(Center * Scale, (Top + 53.f) * Scale, 0.);
+        Canvas->Canvas->PushRelativeTransform(FTranslationMatrix(-Pivot) * FScaleMatrix(FVector(Zoom,Zoom,1.)) * FTranslationMatrix(Pivot));
+        Rect(Center-22-Wing,Top+15,Wing,2,Signal);
+        Rect(Center+22,Top+15,Wing,2,Signal);
+        Sprite(RadioIcon,Center-15,Top,30,30,Signal);
+        Text(TEXT("무전 요청 사용 가능"),Center,Top+29,1.8f,FLinearColor(White.R,White.G,White.B,Opacity),true);
+        Canvas->Canvas->PopTransform();
+    }
+    const bool bScanning = Character->Health > 0 && Scan.PulseTime >= 0 && ServerNow < Scan.EndsAt;
+    if (Character->Health > 0 && (Character->bRadioReady || bScanning))
+    {
+        const float Top = H * .57f;
+        const float RadioX = W - 96.f;
+        const FLinearColor Tint = bScanning ? Amber : White;
+        Sprite(RadioKey,RadioX-32,Top+19,36,36);
+        Sprite(RadioIcon,RadioX+1,Top+1,76,76,FLinearColor(0,0,0,.7f));
+        Sprite(RadioIcon,RadioX,Top,76,76,Tint);
+    }
+
     if (GetWorld()->GetMapName().EndsWith(TEXT("PostApo_Rifle_Test")))
     {
         constexpr float Side=202, Left=48, Top=36;
@@ -226,6 +306,32 @@ void ARifleHUD::DrawHUD()
                     Point.Y < (Top+Radius)*Scale || Point.Y > (Top+Side-Radius)*Scale) continue;
                 const float Alpha = FMath::Clamp((1.2-Age)/.35, 0., 1.);
                 FCanvasNGonItem Dot(Point,FVector2D(Radius*Scale),12,FLinearColor(.95f,.025f,.015f,Alpha));
+                Dot.BlendMode = SE_BLEND_Translucent;
+                Canvas->DrawItem(Dot);
+            }
+        }
+        if (bScanning)
+        {
+            const float Age = FMath::Max(0., ServerNow - Scan.PulseTime);
+            constexpr float SweepSeconds = 1.f;
+            const float Progress = FMath::Clamp(Age / SweepSeconds, 0.f, 1.f);
+            if (Progress < 1.f)
+            {
+                const float Offset = (Side-2)*Progress;
+                const float Trail = FMath::Min(Offset, 12.f);
+                Rect(Left,Top+Offset-Trail,Side,Trail,FLinearColor(.5f,.75f,.4f,.15f));
+                Rect(Left,Top+Offset,Side,2,FLinearColor(.72f,.9f,.55f,.9f));
+            }
+            for (const FVector& Contact : Scan.Contacts)
+            {
+                constexpr float R = 4.f;
+                const FVector2D Offset = ToScreen(MapUV(Contact)) / Scale - ScreenCenter;
+                const double Edge = Side * .5 - R;
+                const double Extent = FMath::Max(FMath::Abs(Offset.X), FMath::Abs(Offset.Y));
+                const FVector2D Pos = ScreenCenter + Offset * (Edge / FMath::Max(Edge, Extent));
+                if (Pos.Y > Top+Side*Progress) continue;
+                const float Alpha = FMath::Clamp((ARifleViewCharacter::ReconInterval-Age)/.65f,0.f,1.f);
+                FCanvasNGonItem Dot(Pos*Scale,FVector2D(R*Scale),12,FLinearColor(1.f,.08f,.035f,Alpha));
                 Dot.BlendMode = SE_BLEND_Translucent;
                 Canvas->DrawItem(Dot);
             }

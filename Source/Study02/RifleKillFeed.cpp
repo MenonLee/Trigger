@@ -1,4 +1,5 @@
 #include "RifleKillFeed.h"
+#include "RifleViewCharacter.h"
 #include "TriggerMenu.h"
 #include "TriggerMatch.h"
 #include "EngineUtils.h"
@@ -29,6 +30,7 @@ void ARifleKillFeed::RecordKill(UWorld* World, APlayerState* Killer, APlayerStat
     if (!ATriggerMatchState::AllowsCombat(World) || !World || World->GetNetMode() == NM_Client || !IsValid(Killer) || !IsValid(Victim) || Killer == Victim) return;
     // Score is the kill count in this free-for-all mode; PlayerState survives respawning.
     Killer->SetScore(Killer->GetScore() + 1.f);
+    if (auto* Shooter = Cast<ARifleViewCharacter>(Killer->GetPawn())) Shooter->CreditRadioKill();
     Killer->ForceNetUpdate();
     if (auto* Mode = World->GetAuthGameMode<ATriggerCombatMode>()) Mode->CheckMatchEnd();
     ARifleKillFeed* Feed = Find(World);

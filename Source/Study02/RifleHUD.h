@@ -16,6 +16,8 @@ public:
 private:
     void DrawScoreboard();
     UPROPERTY() TObjectPtr<class UTexture2D> ArenaMap;
+    UPROPERTY() TObjectPtr<class UTexture2D> RadioIcon;
+    UPROPERTY() TObjectPtr<class UTexture2D> RadioKey;
     UPROPERTY() TObjectPtr<class UTexture2D> PlayerArrow;
     UPROPERTY() TObjectPtr<class UTexture2D> HealthTicks;
     UPROPERTY() TObjectPtr<class UTexture2D> DialMarks;

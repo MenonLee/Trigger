@@ -27,3 +27,8 @@ Hit.wav by Abacagi, CC0. https://freesound.org/people/Abacagi/sounds/478057/
 Headshot sound by MadPanCake, CC0. https://freesound.org/people/MadPanCake/sounds/660769/
 Kill Sound/Impact by MadPanCake, CC0. https://freesound.org/people/MadPanCake/sounds/660768/
 HQ previews converted to mono PCM.
+
+ReconRadioReady: End radio transmission by ReadeOnly and Police Radio Chirp by jimmefer, CC0.
+HQ previews mixed to mono with a 0.24 s chirp offset and softened tail.
+https://freesound.org/people/ReadeOnly/sounds/47646/
+https://freesound.org/people/jimmefer/sounds/825989/

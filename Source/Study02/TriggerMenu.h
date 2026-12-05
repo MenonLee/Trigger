@@ -112,6 +112,10 @@ public:
     virtual AActor* ChoosePlayerStart_Implementation(AController* Player) override;
     virtual void PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& Error) override;
 private:
+#if WITH_EDITOR
+    bool bReconPractice = false;
+    void SpawnReconTargets(APawn* Observer);
+#endif
     float MatchSeconds = 600;
     int32 MatchBots = 0;
     bool Returning = false;
