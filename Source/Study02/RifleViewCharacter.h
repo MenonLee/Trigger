@@ -55,6 +55,10 @@ private:
     UFUNCTION(NetMulticast, Unreliable) void MulticastFire(bool Aimed, uint8 ImpactSurface, FVector_NetQuantize ImpactPoint);
     UFUNCTION(NetMulticast, Reliable) void MulticastReload(bool Empty);
     UFUNCTION(Client, Unreliable) void ClientShowHit(FVector_NetQuantizeNormal SourceDirection);
+    UFUNCTION(Client, Reliable) void ClientConfirmShot(bool Headshot, bool Killed);
+    UPROPERTY() TObjectPtr<class USoundWave> BodyHitSound;
+    UPROPERTY() TObjectPtr<class USoundWave> HeadHitSound;
+    UPROPERTY() TObjectPtr<class USoundWave> KillSound;
     double LastHitTime = -1000.;
     FVector LastHitDirection = FVector::ZeroVector;
     UFUNCTION() void OnRep_Health();
@@ -64,6 +68,8 @@ private:
     UFUNCTION() void OnRep_Stance();
     void FinishReload();
     void Respawn();
+    void RegenerateHealth();
+    FTimerHandle HealthRegenTimer;
     UPROPERTY() TObjectPtr<class UNiagaraComponent> MuzzleFlash;
     FTimerHandle FlashTimer;
     FTimerHandle ReloadTimer;

@@ -22,3 +22,8 @@ https://opengameart.org/content/100-cc0-metal-and-wood-sfx
 Interface Sounds by Kenney, CC0.
 https://opengameart.org/content/interface-sounds
 https://creativecommons.org/publicdomain/zero/1.0/
+
+Hit.wav by Abacagi, CC0. https://freesound.org/people/Abacagi/sounds/478057/
+Headshot sound by MadPanCake, CC0. https://freesound.org/people/MadPanCake/sounds/660769/
+Kill Sound/Impact by MadPanCake, CC0. https://freesound.org/people/MadPanCake/sounds/660768/
+HQ previews converted to mono PCM.

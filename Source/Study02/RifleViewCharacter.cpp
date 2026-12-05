@@ -49,6 +49,9 @@ ARifleViewCharacter::ARifleViewCharacter()
     };
     ShotSound = Wave(TEXT("AK47Shot"));
     ReloadSound = Wave(TEXT("Reload"));
+    BodyHitSound = Wave(TEXT("ConfirmBody"));
+    HeadHitSound = Wave(TEXT("ConfirmHead"));
+    KillSound = Wave(TEXT("ConfirmKill"));
     for (const TCHAR* Name : {TEXT("ImpactMetal"),TEXT("ImpactWood")}) Impacts.Add(Wave(Name));
     for (const TCHAR* Name : {TEXT("StepGravel0"),TEXT("StepGravel1"),TEXT("StepMetal0"),TEXT("StepMetal1"),TEXT("StepWood0"),TEXT("StepWood1")})
         Steps.Add(Wave(Name));
@@ -105,7 +108,7 @@ void ARifleViewCharacter::BeginPlay()
 {
     Super::BeginPlay();
     if (HasAuthority()) Health = MaxHealth;
-    GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+    GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
     // The screen HUD replaces the pack's floating ammo counter.
     TArray<USceneComponent*> SceneComponents;
     GetComponents(SceneComponents);
@@ -122,7 +125,9 @@ void ARifleViewCharacter::BeginPlay()
     ViewCamera = FindComponentByClass<UCameraComponent>();
     if (ViewCamera) FirstPersonCameraTransform = ViewCamera->GetRelativeTransform();
     GetMesh()->SetRelativeLocationAndRotation(FVector(0, 0, -GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight()), FRotator(0, -90, 0));
-    GetMesh()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    GetMesh()->SetCollisionResponseToAllChannels(ECR_Ignore);
+    GetMesh()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+    GetMesh()->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
     GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
     if (FirstPersonHands)
     {
@@ -359,7 +364,14 @@ void ARifleViewCharacter::ServerFire_Implementation(FRotator Aim)
     FCollisionQueryParams Query(SCENE_QUERY_STAT(RifleDamage), true, this);
     Query.bReturnPhysicalMaterial = true;
     if (GetWorld()->LineTraceSingleByChannel(Hit, Start, Start + Direction * 20000.f, ECC_Visibility, Query))
-        UGameplayStatics::ApplyPointDamage(Hit.GetActor(), 25.f, Direction, Hit, Controller, this, UDamageType::StaticClass());
+    {
+        auto* Target = Cast<ARifleViewCharacter>(Hit.GetActor());
+        const bool Headshot = Target && Hit.GetComponent() == Target->GetMesh() && Hit.BoneName == TEXT("head");
+        const float Damage = UGameplayStatics::ApplyPointDamage(Hit.GetActor(), Headshot ? 50.f : 25.f,
+            Direction, Hit, Controller, this, UDamageType::StaticClass());
+        if (Target && Damage > 0.f && IsPlayerControlled())
+            ClientConfirmShot(Headshot, Target->Health <= 0.f);
+    }
     MulticastFire(bAiming,UPhysicalMaterial::DetermineSurfaceType(Hit.PhysMaterial.Get()),Hit.ImpactPoint);
 }
 
@@ -367,6 +379,14 @@ void ARifleViewCharacter::PlayBodySound(USoundWave* Sound, float Volume)
 {
     if (IsPlayerControlled() && IsLocallyControlled()) UGameplayStatics::PlaySound2D(this,Sound,Volume);
     else UGameplayStatics::PlaySoundAtLocation(this,Sound,GetActorLocation(),Volume);
+}
+
+void ARifleViewCharacter::ClientConfirmShot_Implementation(bool Headshot, bool Killed)
+{
+    if (Headshot || !Killed)
+        UGameplayStatics::PlaySound2D(this, Headshot ? HeadHitSound.Get() : BodyHitSound.Get(), Headshot ? .84f : 1.f);
+    if (Killed)
+        UGameplayStatics::PlaySound2D(this, KillSound, .68f);
 }
 
 void ARifleViewCharacter::PlayMuzzleFlash()
@@ -388,7 +408,7 @@ void ARifleViewCharacter::MulticastFire_Implementation(bool Aimed,uint8 ImpactSu
 {
     if (Health <= 0 || GetNetMode() == NM_DedicatedServer) return;
     if (HasAuthority()) PlayMuzzleFlash();
-    PlayBodySound(ShotSound,.78f);
+    PlayBodySound(ShotSound, IsLocallyControlled() && IsPlayerControlled() ? .65f : .78f);
     if (ImpactSurface==SurfaceType1 || ImpactSurface==SurfaceType2)
         UGameplayStatics::PlaySoundAtLocation(this,Impacts[ImpactSurface==SurfaceType1 ? 0 : 1],ImpactPoint,.58f);
     if (FirstPersonHands && FirstPersonHands->GetAnimInstance())
@@ -460,6 +480,10 @@ float ARifleViewCharacter::TakeDamage(float DamageAmount, const FDamageEvent& Da
     const float Applied = FMath::Clamp(Super::TakeDamage(DamageAmount, DamageEvent, EventInstigator, DamageCauser), 0.f, Health);
     if (Applied <= 0.f) return 0.f;
     Health -= Applied;
+    if (Health > 0.f)
+        GetWorldTimerManager().SetTimer(HealthRegenTimer, this, &ARifleViewCharacter::RegenerateHealth, .1f, true, 4.1f);
+    else
+        GetWorldTimerManager().ClearTimer(HealthRegenTimer);
     const APawn* Attacker = EventInstigator ? EventInstigator->GetPawn() : nullptr;
     if (Attacker && Attacker != this && IsPlayerControlled())
         ClientShowHit((Attacker->GetActorLocation()-GetActorLocation()).GetSafeNormal2D());
@@ -474,6 +498,14 @@ float ARifleViewCharacter::TakeDamage(float DamageAmount, const FDamageEvent& Da
         GetWorldTimerManager().SetTimer(RespawnTimer, this, &ARifleViewCharacter::Respawn, 3.f, false);
     }
     return Applied;
+}
+
+void ARifleViewCharacter::RegenerateHealth()
+{
+    if (Health > 0.f && ATriggerMatchState::AllowsCombat(GetWorld()))
+        Health = FMath::Min(MaxHealth, Health + 2.f);
+    if (Health <= 0.f || Health >= MaxHealth || !ATriggerMatchState::AllowsCombat(GetWorld()))
+        GetWorldTimerManager().ClearTimer(HealthRegenTimer);
 }
 
 void ARifleViewCharacter::ClientShowHit_Implementation(FVector_NetQuantizeNormal SourceDirection)
