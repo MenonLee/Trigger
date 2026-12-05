@@ -37,7 +37,7 @@ git lfs pull
 `Trigger.uproject`가 있는 폴더의 PowerShell에서 실행하세요.
 
 ```powershell
-.\Tools\Start-Menu.ps1 -EOS
+.\Tools\Start-Menu.ps1
 ```
 
 스크립트는 기본적으로 `D:\UnrealEngine\UE_5.7`에서 엔진을 찾습니다. 팀원 PC에서 실행 파일을 찾을 수 없으면 아래처럼 **설치된 UnrealEditor.exe의 실제 경로**로 직접 실행하세요. 아래는 C 드라이브 설치 예시입니다.
@@ -45,7 +45,7 @@ git lfs pull
 ```powershell
 $editor = 'C:\Program Files\Epic Games\UE_5.7\Engine\Binaries\Win64\UnrealEditor.exe'
 $project = (Resolve-Path '.\Trigger.uproject').Path
-& $editor $project '/Game/Game/Maps/Trigger_Menu' -game -CustomConfig=EOS -windowed
+& $editor $project '/Game/Game/Maps/Trigger_Menu' -game -windowed
 ```
 
 ## 5. 방장의 방에 참가
@@ -59,7 +59,7 @@ $project = (Resolve-Path '.\Trigger.uproject').Path
 
 | 증상 | 확인할 것 |
 |---|---|
-| 목록 제목이 그냥 ‘방 목록’ | 게임을 닫고 4단계 명령으로 다시 실행하세요. EOS 모드의 제목은 ‘인터넷 방 목록’입니다. |
+| 목록 제목이 그냥 ‘방 목록’ | 게임을 닫고 LAN 옵션 없이 4단계 명령으로 다시 실행하세요. EOS 모드의 제목은 ‘인터넷 방 목록’입니다. |
 | EOS 초기화 실패 | `Config\UserEngine.ini`가 있는지, 파일명이 `UserEngine.ini.txt`로 저장되지 않았는지 확인하세요. |
 | Epic 로그인 거절 | 브라우저에 로그인한 계정이 조직 초대를 수락한 계정인지 확인하세요. |
 | 인터넷 방 목록이 비어 있음 | 방장이 대기실에 있는 동안 새로고침하세요. 계속 비어 있으면 두 PC의 `git rev-parse --short HEAD` 결과와 방장에게 받은 EOS 설정 파일이 같은지 확인하세요. |

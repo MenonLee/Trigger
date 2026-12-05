@@ -16,7 +16,7 @@ static const FString MenuMap(TEXT("/Game/Game/Maps/Trigger_Menu"));
 
 bool UTriggerSessions::UsesEOS() const
 {
-    return FConfigCacheIni::GetCustomConfigString().Equals(TEXT("EOS"), ESearchCase::IgnoreCase);
+    return GConfig->GetStr(TEXT("OnlineSubsystem"), TEXT("DefaultPlatformService"), GEngineIni).Equals(TEXT("EOS"), ESearchCase::IgnoreCase);
 }
 
 bool UTriggerSessions::EnsureLogin(TFunction<void()> Resume)

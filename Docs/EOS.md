@@ -19,13 +19,13 @@
 프로젝트 루트에서 두 PC 모두 같은 버전으로 실행한다.
 
 ```powershell
-.\Tools\Start-Menu.ps1 -EOS
+.\Tools\Start-Menu.ps1
 ```
 
 - 멀티플레이 → 인터넷 방 목록에 들어가 각자 다른 Epic 계정으로 로그인한다.
 - 방장은 방을 만든다. 참가자는 다른 인터넷 회선에서 새로고침 후 같은 방을 골라 참가한다.
 - 준비 → 시작 → 서로 이동·사격 → 점수 확인 → 종료 후 대기실 복귀까지 확인한다. 방장이 방을 나간 뒤 다시 검색해 방이 사라지는지도 확인한다.
-- LAN으로 실행하려면 같은 스크립트에서 `-EOS`를 생략한다. 두 방 목록은 별개다.
+- LAN으로 실행하려면 같은 스크립트에 `-LAN`을 붙인다. 두 방 목록은 별개다.
 - 이 실행 방법은 Windows UE 5.7 개발 환경용이다. 배포 빌드는 EOS 프로필과 Artifact 설정이 포함되도록 패키징한 뒤 별도로 검증한다.
 
 [Unreal Online Subsystem EOS 공식 문서](https://dev.epicgames.com/documentation/en-us/unreal-engine/online-subsystem-eos-plugin-in-unreal-engine?application_version=5.7)

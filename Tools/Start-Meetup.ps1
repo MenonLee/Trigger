@@ -55,7 +55,7 @@ $logDir = Join-Path $projectRoot 'Saved\Logs\Meetup'
 [void][System.IO.Directory]::CreateDirectory($logDir)
 $logPath = Join-Path $logDir ("{0}-{1}.log" -f $Mode, [Guid]::NewGuid().ToString('N').Substring(0,10))
 $launchArgs = @('"' + $project + '"')
-$launchArgs += @($destination, '-game', '-nosplash', '-NoLiveCoding', ('-abslog="' + $logPath + '"'))
+$launchArgs += @($destination, '-game','-CustomConfig=LAN', '-nosplash', '-NoLiveCoding', ('-abslog="' + $logPath + '"'))
 if ($Mode -eq 'Host') { $launchArgs += "-port=$Port" }
 if ($Headless) {
     $launchArgs += @('-nullrhi','-nosound','-unattended','-ExecCmds="t.MaxFPS 25"','-LogCmds="LogGameMode Verbose"')
