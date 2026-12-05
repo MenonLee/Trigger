@@ -1,0 +1,3 @@
+Rifle crouch locomotion and transitions adapted from Animation Starter Pack by Epic Games (UE-Only Content).
+https://www.fab.com/listings/98ff449d-79db-4f54-9303-75486c4fb9d9
+Lower-body tracks adapted to the Quantum character skeleton.

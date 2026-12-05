@@ -126,6 +126,7 @@ public:
     virtual void BeginPlay() override;
     virtual void Tick(float Dt) override;
     virtual void SetupInputComponent() override;
+    virtual void UpdateRotation(float DeltaTime) override;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     UFUNCTION(Server, Reliable) void ServerNickname(const FString& Name);
     void ToggleMenu();

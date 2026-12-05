@@ -68,6 +68,10 @@ private:
     UFUNCTION() void OnRep_Stance();
     void FinishReload();
     void Respawn();
+    void StartCrouchInput();
+    void StopCrouchInput();
+    virtual void OnStartCrouch(float HeightAdjust,float ScaledHeightAdjust) override;
+    virtual void OnEndCrouch(float HeightAdjust,float ScaledHeightAdjust) override;
     void RegenerateHealth();
     FTimerHandle HealthRegenTimer;
     UPROPERTY() TObjectPtr<class UNiagaraComponent> MuzzleFlash;
@@ -97,6 +101,7 @@ private:
     UPROPERTY(Transient) TObjectPtr<UCameraComponent> ViewCamera;
     UPROPERTY(Transient) TObjectPtr<USkeletalMeshComponent> FirstPersonWeapon;
     UPROPERTY(Transient) TObjectPtr<USkeletalMeshComponent> FirstPersonGloves;
+    bool bFirstPersonCameraUsesControlRotation = false;
     FTransform FirstPersonCameraTransform;
     void ApplyPerspective();
     bool bSprintCanceled = false;

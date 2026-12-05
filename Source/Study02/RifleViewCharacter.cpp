@@ -107,6 +107,9 @@ ARifleViewCharacter::ARifleViewCharacter()
 void ARifleViewCharacter::BeginPlay()
 {
     Super::BeginPlay();
+    GetCharacterMovement()->GetNavAgentPropertiesRef().bCanCrouch = true;
+    GetCharacterMovement()->SetCrouchedHalfHeight(54.f);
+    GetCharacterMovement()->MaxWalkSpeedCrouched = 200.f;
     if (HasAuthority()) Health = MaxHealth;
     GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
     // The screen HUD replaces the pack's floating ammo counter.
@@ -123,7 +126,11 @@ void ARifleViewCharacter::BeginPlay()
         if (Component->GetFName() == TEXT("Gloves")) FirstPersonGloves = Component;
     }
     ViewCamera = FindComponentByClass<UCameraComponent>();
-    if (ViewCamera) FirstPersonCameraTransform = ViewCamera->GetRelativeTransform();
+    if (ViewCamera)
+    {
+        FirstPersonCameraTransform = ViewCamera->GetRelativeTransform();
+        bFirstPersonCameraUsesControlRotation = ViewCamera->bUsePawnControlRotation;
+    }
     GetMesh()->SetRelativeLocationAndRotation(FVector(0, 0, -GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight()), FRotator(0, -90, 0));
     GetMesh()->SetCollisionResponseToAllChannels(ECR_Ignore);
     GetMesh()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
@@ -153,7 +160,40 @@ void ARifleViewCharacter::BeginPlay()
 void ARifleViewCharacter::SetupPlayerInputComponent(UInputComponent* Input)
 {
     Super::SetupPlayerInputComponent(Input);
+    Input->BindKey(EKeys::C, IE_Pressed, this, &ARifleViewCharacter::StartCrouchInput);
+    Input->BindKey(EKeys::C, IE_Released, this, &ARifleViewCharacter::StopCrouchInput);
     Input->BindKey(EKeys::V, IE_Pressed, this, &ARifleViewCharacter::TogglePerspective);
+}
+
+void ARifleViewCharacter::StartCrouchInput()
+{
+    if (Health <= 0 || !ATriggerMatchState::AllowsCombat(GetWorld())) return;
+    StopSprint();
+    Crouch();
+}
+
+void ARifleViewCharacter::StopCrouchInput()
+{
+    UnCrouch();
+}
+
+void ARifleViewCharacter::OnStartCrouch(float HeightAdjust,float ScaledHeightAdjust)
+{
+    Super::OnStartCrouch(HeightAdjust,ScaledHeightAdjust);
+    // BeginPlay aligns Quantum to the capsule floor; the inherited Blueprint mesh offset differs.
+    FVector Offset = GetMesh()->GetRelativeLocation();
+    Offset.Z = -GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight();
+    GetMesh()->SetRelativeLocation(Offset);
+    BaseTranslationOffset.Z = Offset.Z;
+}
+
+void ARifleViewCharacter::OnEndCrouch(float HeightAdjust,float ScaledHeightAdjust)
+{
+    Super::OnEndCrouch(HeightAdjust,ScaledHeightAdjust);
+    FVector Offset = GetMesh()->GetRelativeLocation();
+    Offset.Z = -GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight();
+    GetMesh()->SetRelativeLocation(Offset);
+    BaseTranslationOffset.Z = Offset.Z;
 }
 
 void ARifleViewCharacter::TogglePerspective()
@@ -174,6 +214,7 @@ void ARifleViewCharacter::ApplyPerspective()
         // Keep perspective hiding independent of the Blueprint equip visibility callbacks.
         if (Component) Component->SetHiddenInGame(!bFirstPerson);
     if (!ViewCamera || !IsLocallyControlled()) return;
+    ViewCamera->bUsePawnControlRotation = !bThirdPerson && bFirstPersonCameraUsesControlRotation;
     ViewCamera->AttachToComponent(bThirdPerson ? static_cast<USceneComponent*>(ThirdPersonBoom) : GetCapsuleComponent(),
         FAttachmentTransformRules::KeepRelativeTransform, bThirdPerson ? USpringArmComponent::SocketName : NAME_None);
     ViewCamera->SetRelativeTransform(bThirdPerson ? FTransform::Identity : FirstPersonCameraTransform);
@@ -273,7 +314,7 @@ void ARifleViewCharacter::StartSprint()
 {
     if (Health <= 0 || !ATriggerMatchState::AllowsCombat(GetWorld())) return;
     if (bAiming) bSprintCanceled = true;
-    if (bAiming || bSprintCanceled) return;
+    if (bAiming || bSprintCanceled || bIsCrouched || GetCharacterMovement()->bWantsToCrouch) return;
     bSprinting = true;
     UpdateAimMovement();
 }
@@ -318,7 +359,7 @@ void ARifleViewCharacter::ServerSetStance_Implementation(bool Aiming, bool Sprin
 {
     if (!HasAuthority() || Health <= 0 || !ATriggerMatchState::AllowsCombat(GetWorld())) return;
     bAiming = Aiming;
-    bSprinting = Sprinting && !Aiming;
+    bSprinting = Sprinting && !Aiming && !bIsCrouched;
     OnRep_Stance();
 }
 
@@ -331,7 +372,7 @@ void ARifleViewCharacter::Fire()
 {
     if (!ATriggerMatchState::AllowsCombat(GetWorld()) || !IsLocallyControlled() || Health <= 0 || bReloading || bSprinting || MagazineAmmo <= 0) return;
     FRotator Aim = GetControlRotation();
-    if (bThirdPerson && ViewCamera)
+    if (bThirdPerson && ViewCamera && ThirdPersonBoom->bUsePawnControlRotation)
     {
         const FVector CameraStart = ViewCamera->GetComponentLocation();
         const FVector CameraEnd = CameraStart + ViewCamera->GetForwardVector() * 20000.f;

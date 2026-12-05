@@ -19,7 +19,8 @@ struct FRifleBodyProxy : FAnimInstanceProxy
     FTransform LeftHandToRight;
     bool bHasHandTargets = false;
     float Clock = 0, GaitTime = 0, WalkTime = 0, AirTime = 0, LandTime = 1, Speed = 0, AirWeight = 0, AimPitch = 0;
-    bool bInAir = false;
+    bool bInAir = false, bCrouched = false;
+    float CrouchProgress = 0;
     float AimWeight = 0, WalkPhase = 0;
     FVector2D Travel = FVector2D(1, 0);
 
@@ -30,6 +31,8 @@ struct FRifleBodyProxy : FAnimInstanceProxy
         if (!Character) return;
         Animations.Reset();
         for (UAnimSequence* Sequence : CastChecked<URifleBodyAnimInstance>(Instance)->MovementAnimations) Animations.Add(Sequence);
+        bCrouched = Character->bIsCrouched;
+        CrouchProgress = FMath::Clamp(CrouchProgress + (bCrouched ? Dt/.8f : -Dt/.6f),0.f,1.f);
         Speed = Character->GetVelocity().Size2D();
         AimWeight = FMath::FInterpTo(AimWeight, Character->bAiming ? 1.f : 0.f, Dt, 12.f);
         const FVector LocalVelocity = Character->GetActorRotation().UnrotateVector(Character->GetVelocity());
@@ -111,10 +114,34 @@ struct FRifleBodyProxy : FAnimInstanceProxy
         return C;
     }
 
+    void CopyLegs(FPoseContext& Base, const FPoseContext& Legs)
+    {
+        const FBoneContainer& Bones = Base.Pose.GetBoneContainer();
+        const auto& Ref = Bones.GetReferenceSkeleton();
+        for (const FName Name : {FName(TEXT("pelvis")),FName(TEXT("thigh_l")),FName(TEXT("thigh_r")),
+            FName(TEXT("calf_l")),FName(TEXT("calf_r")),FName(TEXT("foot_l")),FName(TEXT("foot_r")),
+            FName(TEXT("ball_l")),FName(TEXT("ball_r"))})
+        {
+            const int32 Index = Ref.FindBoneIndex(Name);
+            if (Index == INDEX_NONE) continue;
+            const auto Bone = Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(Index));
+            if (Bone != INDEX_NONE) Base.Pose[Bone] = Legs.Pose[Bone];
+        }
+    }
+
     virtual bool Evaluate(FPoseContext& Output) override
     {
         FPoseContext Walk(this), Run(this), Air(this), Fall(this), Land(this);
         Sample(Output, 0, Clock);
+        const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
+        const auto Chest = Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(Bones.GetReferenceSkeleton().FindBoneIndex(TEXT("spine_03"))));
+        FQuat IdleChest = FQuat::Identity;
+        if (Chest != INDEX_NONE && AimWeight > KINDA_SMALL_NUMBER)
+        {
+            FCSPose<FCompactPose> Idle;
+            Idle.InitPose(Output.Pose);
+            IdleChest = Idle.GetComponentSpaceTransform(Chest).GetRotation();
+        }
         Sample(Walk, 1, WalkTime);
         Sample(Run, 2, GaitTime);
         if (Speed > 1.f && Animations.Num() >= 10)
@@ -129,21 +156,35 @@ struct FRifleBodyProxy : FAnimInstanceProxy
                 Sample(Legs,6+A,(WalkPhase+Offsets[A])*Animations[6+A]->GetPlayLength());
                 Sample(Other,6+B,(WalkPhase+Offsets[B])*Animations[6+B]->GetPlayLength());
                 Blend(Legs,Other,FMath::Frac(Sector));
-                const FBoneContainer& Bones = Walk.Pose.GetBoneContainer();
-                const auto& Ref = Bones.GetReferenceSkeleton();
-                for (const FName Name : {FName(TEXT("pelvis")),FName(TEXT("thigh_l")),FName(TEXT("thigh_r")),
-                    FName(TEXT("calf_l")),FName(TEXT("calf_r")),FName(TEXT("foot_l")),FName(TEXT("foot_r")),
-                    FName(TEXT("ball_l")),FName(TEXT("ball_r"))})
-                {
-                    const int32 Index = Ref.FindBoneIndex(Name);
-                    if (Index == INDEX_NONE) continue;
-                    const auto Bone = Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(Index));
-                    if (Bone != INDEX_NONE) Walk.Pose[Bone] = Legs.Pose[Bone];
-                }
+                CopyLegs(Walk,Legs);
             }
         }
         Blend(Output, Walk, FMath::Clamp(Speed / 250.f, 0.f, 1.f));
         Blend(Output, Run, FMath::Clamp((Speed - 350.f) / 400.f, 0.f, 1.f) * (1.f - AimWeight));
+        if (CrouchProgress > 0.f)
+        {
+            FPoseContext Low(this);
+            if (CrouchProgress < 1.f)
+            {
+                const int32 Transition = bCrouched ? 11 : 12;
+                Sample(Low,Transition,(bCrouched ? CrouchProgress : 1.f-CrouchProgress)*Animations[Transition]->GetPlayLength(),false);
+            }
+            else
+            {
+                Sample(Low,10,Clock);
+                if (Speed > 1.f)
+                {
+                    const float Sector = FRotator::ClampAxis(FMath::RadiansToDegrees(FMath::Atan2(Travel.Y,Travel.X))) / 90.f;
+                    const int32 A = 13 + FMath::FloorToInt(Sector)%4, B = 13 + (A-12)%4;
+                    FPoseContext Step(this), Other(this);
+                    Sample(Step,A,WalkPhase*Animations[A]->GetPlayLength());
+                    Sample(Other,B,WalkPhase*Animations[B]->GetPlayLength());
+                    Blend(Step,Other,FMath::Frac(Sector));
+                    Blend(Low,Step,FMath::Clamp(Speed/150.f,0.f,1.f));
+                }
+            }
+            CopyLegs(Output,Low);
+        }
         // Crossfade takeoff into falling instead of switching poses on a single frame.
         Sample(Air, 3, AirTime, false);
         Sample(Fall, 4, FMath::Max(AirTime - .22f, 0.f));
@@ -155,14 +196,29 @@ struct FRifleBodyProxy : FAnimInstanceProxy
             Sample(Land, 5, LandTime, false);
             Blend(Output, Land, (1.f - LandTime / .2f) * .6f);
         }
+        // Let the hips turn with the stride while the shoulders stay on the sight line.
+        if (Chest != INDEX_NONE && AimWeight > KINDA_SMALL_NUMBER)
+        {
+            FCSPose<FCompactPose> Gait;
+            Gait.InitPose(Output.Pose);
+            const FQuat Correction = IdleChest * Gait.GetComponentSpaceTransform(Chest).GetRotation().Inverse();
+            const auto Mid = Output.Pose.GetParentBoneIndex(Chest);
+            const auto Lower = Output.Pose.GetParentBoneIndex(Mid);
+            const FQuat Step = FQuat::Slerp(FQuat::Identity, Correction, AimWeight / 3.f);
+            for (auto Bone : {Lower, Mid, Chest})
+            {
+                const FQuat Parent = Gait.GetComponentSpaceTransform(Output.Pose.GetParentBoneIndex(Bone)).GetRotation();
+                Output.Pose[Bone].SetRotation(Parent.Inverse() * Step * Parent * Output.Pose[Bone].GetRotation());
+            }
+        }
         // Keep the target's limb lengths while reusing the rifle's animated arm rotations.
-        const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
         for (FCompactPoseBoneIndex I : Output.Pose.ForEachBoneIndex())
         {
             const int32 MeshIndex = Bones.MakeMeshPoseIndex(I).GetInt();
             if (ArmMapping.IsValidIndex(MeshIndex) && ArmPose.IsValidIndex(ArmMapping[MeshIndex]))
                 Output.Pose[I].SetRotation(ArmPose[ArmMapping[MeshIndex]].GetRotation());
         }
+        const float TorsoPitch = AimPitch > 0.f ? AimPitch * .32f : AimPitch;
         if (bHasHandTargets)
         {
             const auto Right = Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(Bones.GetReferenceSkeleton().FindBoneIndex(TEXT("hand_r"))));
@@ -174,6 +230,14 @@ struct FRifleBodyProxy : FAnimInstanceProxy
                 FTransform RightTarget = CS.GetComponentSpaceTransform(Right);
                 // Quantum mesh axes: +Y forward, -X right. Clear the vest without stretching the arms.
                 RightTarget.AddToTranslation(FVector(-6.f, 12.f, -3.f));
+                if (AimPitch > 0.f)
+                {
+                    const auto UpperArm = Output.Pose.GetParentBoneIndex(Output.Pose.GetParentBoneIndex(Right));
+                    const FVector Pivot = CS.GetComponentSpaceTransform(UpperArm).GetLocation();
+                    const FQuat Raise(FVector::ForwardVector, FMath::DegreesToRadians(AimPitch - TorsoPitch));
+                    RightTarget.SetLocation(Pivot + Raise.RotateVector(RightTarget.GetLocation() - Pivot));
+                    RightTarget.SetRotation(Raise * RightTarget.GetRotation());
+                }
                 const FTransform RightHand = FitArm(Output.Pose, CS, Right, RightTarget, -1.f);
                 // Preserve the animated grip relation, including the left hand leaving the gun during reload.
                 FitArm(Output.Pose, CS, Left, LeftHandToRight * RightHand, 1.f);
@@ -193,7 +257,7 @@ struct FRifleBodyProxy : FAnimInstanceProxy
                     Parent = Output.Pose.GetParentBoneIndex(Parent);
                 }
                 const FVector Axis = ParentRotation.Inverse().RotateVector(FVector::ForwardVector);
-                Output.Pose[Spine].SetRotation(FQuat(Axis, FMath::DegreesToRadians(AimPitch)) * Output.Pose[Spine].GetRotation());
+                Output.Pose[Spine].SetRotation(FQuat(Axis, FMath::DegreesToRadians(TorsoPitch)) * Output.Pose[Spine].GetRotation());
             }
         }
         Output.Pose.NormalizeRotations();
@@ -212,6 +276,13 @@ URifleBodyAnimInstance::URifleBodyAnimInstance()
     for (const TCHAR* Direction : {TEXT("Fwd"),TEXT("Right"),TEXT("Bwd"),TEXT("Left")})
     {
         ConstructorHelpers::FObjectFinder<UAnimSequence> Clip(*(FString(TEXT("/Game/Templates/Mannequins/Anims/Rifle/Walk/MF_Rifle_Walk_")) + Direction));
+        MovementAnimations.Add(Clip.Object);
+    }
+    for (const TCHAR* Name : {TEXT("Crouch_Idle_Rifle_Hip"), TEXT("Stand_to_Crouch_Rifle_Hip"),
+        TEXT("Crouch_to_Stand_Rifle_Hip"), TEXT("Crouch_Walk_Fwd_Rifle_Hip"), TEXT("Crouch_Walk_Rt_Rifle_Hip"),
+        TEXT("Crouch_Walk_Bwd_Rifle_Hip"), TEXT("Crouch_Walk_Lt_Rifle_Hip")})
+    {
+        ConstructorHelpers::FObjectFinder<UAnimSequence> Clip(*(FString(TEXT("/Game/Game/Characters/RifleCrouch/")) + Name));
         MovementAnimations.Add(Clip.Object);
     }
     bUseMultiThreadedAnimationUpdate = false;

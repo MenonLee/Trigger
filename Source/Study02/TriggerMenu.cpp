@@ -12,6 +12,7 @@
 #include "GameFramework/GameUserSettings.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerStart.h"
+#include "GameFramework/SpringArmComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Kismet/GameplayStatics.h"
@@ -207,6 +208,31 @@ void ATriggerCombatController::ServerNickname_Implementation(const FString& Name
 {
     if (PlayerState) PlayerState->SetPlayerName(UTriggerSessions::CleanName(Name,TEXT("PLAYER")));
 }
+void ATriggerCombatController::UpdateRotation(float DeltaTime)
+{
+    if (auto* RiflePawn = Cast<ARifleViewCharacter>(GetPawn()))
+    {
+        USpringArmComponent* Boom = RiflePawn->ThirdPersonBoom;
+        const bool bOrbit = RiflePawn->bThirdPerson && RiflePawn->Health > 0 && !ExitMenu && !ResultsMenu
+            && (IsInputKeyDown(EKeys::LeftAlt) || IsInputKeyDown(EKeys::RightAlt));
+        if (bOrbit)
+        {
+            FRotator Orbit = Boom->bUsePawnControlRotation ? GetControlRotation() : Boom->GetComponentRotation();
+            Orbit.Yaw = FRotator::NormalizeAxis(Orbit.Yaw + RotationInput.Yaw);
+            Orbit.Pitch = FMath::Clamp(FRotator::NormalizeAxis(Orbit.Pitch) + RotationInput.Pitch, -80.f, 80.f);
+            Boom->bUsePawnControlRotation = false;
+            Boom->SetWorldRotation(Orbit);
+            RotationInput = FRotator::ZeroRotator;
+        }
+        else if (!Boom->bUsePawnControlRotation)
+        {
+            Boom->SetRelativeRotation(FRotator::ZeroRotator);
+            Boom->bUsePawnControlRotation = true;
+        }
+    }
+    Super::UpdateRotation(DeltaTime);
+}
+
 void ATriggerCombatController::SetupInputComponent()
 {
     Super::SetupInputComponent();
