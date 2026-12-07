@@ -386,7 +386,7 @@ void ARifleHUD::DrawHUD()
         Text(TEXT("RESPAWNING..."), W * .5f, H * .5f + 45, 1.2f, Amber, true);
         return;
     }
-    if (Character->bAiming || Character->bSprinting) return;
+    if (Character->bSprinting || (Character->bAiming && !Character->bThirdPerson)) return;
     Sprite(Reticle,W*.5f-20,H*.5f-20,40,40,White);
 }
 

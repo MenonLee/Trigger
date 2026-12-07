@@ -12,6 +12,8 @@
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SSlider.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Styling/CoreStyle.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -73,6 +75,82 @@ static TSharedRef<SWidget> Line()
     return SNew(SBox).HeightOverride(1)[SNew(SImage).Image(Art(TEXT("Divider")))];
 }
 void STriggerMenu::Construct(const FArguments&, ATriggerMenuController* Owner) { PC=Owner; Build(); }
+
+static TSharedRef<SWidget> SensitivityControl(UTriggerSessions* Settings)
+{
+    const TWeakObjectPtr<UTriggerSessions> Weak(Settings);
+    const auto Save = []{ GConfig->Flush(false, GGameUserSettingsIni); };
+    return SNew(SBox).WidthOverride(340)[SNew(SVerticalBox)
+        +SVerticalBox::Slot().AutoHeight()[SNew(SHorizontalBox)
+            +SHorizontalBox::Slot().FillWidth(1)[Label(TEXT("마우스 감도"),18)]
+            +SHorizontalBox::Slot().AutoWidth()[SNew(STextBlock).Font(TriggerMenuStyle::MenuFont(18,true)).ColorAndOpacity(Amber)
+                .Text_Lambda([Weak]{return FText::FromString(FString::Printf(TEXT("%.1f×"),Weak.IsValid()?Weak->MouseSensitivity:1.f));})]]
+        +SVerticalBox::Slot().AutoHeight().Padding(0,10)[SNew(SSlider).MinValue(.2f).MaxValue(3.f).StepSize(.1f)
+            .SliderBarColor(Ivory).SliderHandleColor(Amber)
+            .Value_Lambda([Weak]{return Weak.IsValid()?Weak->MouseSensitivity:1.f;})
+            .OnValueChanged_Lambda([Weak](float V){if(Weak.IsValid()) Weak->SetMouseSensitivity(V);})
+            .OnMouseCaptureEnd_Lambda(Save).OnControllerCaptureEnd_Lambda(Save)]
+        +SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right)[Button(TEXT("기본값 복원"),[Weak,Save]{
+            if(Weak.IsValid()){Weak->SetMouseSensitivity(1.f); Save();}
+        },true,14)]
+    ];
+}
+
+void STriggerCombatMenu::Construct(const FArguments&, ATriggerCombatController* Owner)
+{
+    PC = Owner;
+    ShowPage(false);
+}
+
+void STriggerCombatMenu::ShowPage(bool Settings)
+{
+    if (!PC.IsValid()) return;
+    const bool bChangingPage = bSettings != Settings;
+    bSettings = Settings;
+    auto* Session = PC->GetGameInstance()->GetSubsystem<UTriggerSessions>();
+    TSharedPtr<SVerticalBox> Panel;
+    ChildSlot[SNew(SOverlay)
+        +SOverlay::Slot()[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+            .BorderBackgroundColor(FLinearColor(.008f,.009f,.01f,.48f))]
+        +SOverlay::Slot()[SNew(SScaleBox).Stretch(EStretch::ScaleToFit)
+            [SNew(SBox).WidthOverride(1280).HeightOverride(720)
+            [SNew(SBox).HAlign(HAlign_Left).VAlign(VAlign_Center).Padding(64,0)
+            [SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+                .BorderBackgroundColor(FLinearColor(.023f,.021f,.017f,.96f)).Padding(FMargin(34,26))
+            [SNew(SBox).WidthOverride(340)[SAssignNew(Panel,SVerticalBox)]]]]]]
+    ];
+    Panel->AddSlot().AutoHeight().HAlign(HAlign_Left)[Picture(TEXT("Menu_Wordmark"),138,23)];
+    Panel->AddSlot().AutoHeight().Padding(0,18,0,12)[Label(Settings?TEXT("조작 설정"):TEXT("전투 메뉴"),30)];
+    Panel->AddSlot().AutoHeight().Padding(0,0,0,16)[Line()];
+    if (Settings)
+    {
+        Panel->AddSlot().AutoHeight().Padding(0,6,0,18)[SensitivityControl(Session)];
+        Panel->AddSlot().AutoHeight()[Button(TEXT("뒤로"),[this]{ShowPage(false);},true,18,TEXT("Back"))];
+    }
+    else
+    {
+        Panel->AddSlot().AutoHeight()[Button(TEXT("전투 복귀"),[Weak=PC]{if(Weak.IsValid()) Weak->ToggleMenu();},true,20,TEXT("Play"))];
+        Panel->AddSlot().AutoHeight().Padding(0,4)[Button(TEXT("설정"),[this]{ShowPage(true);},true,18)];
+        Panel->AddSlot().AutoHeight()[Button(TEXT("방 나가기"),[Weak=PC]{
+            if(Weak.IsValid()) Weak->GetGameInstance()->GetSubsystem<UTriggerSessions>()->Leave();
+        },true,18,TEXT("Leave"))];
+        Panel->AddSlot().AutoHeight().Padding(0,18,0,0)[Label(PC->GetNetMode()==NM_ListenServer
+            ? TEXT("방장이 나가면 경기가 종료됩니다.") : TEXT("메뉴를 열어도 경기는 계속됩니다."),14,Amber)];
+    }
+    if (bChangingPage)
+        FSlateApplication::Get().SetKeyboardFocus(SharedThis(this));
+}
+
+FReply STriggerCombatMenu::OnPreviewKeyDown(const FGeometry&, const FKeyEvent& Event)
+{
+    if (Event.GetKey()!=EKeys::Escape) return FReply::Unhandled();
+    if (!Event.IsRepeat() && PC.IsValid())
+    {
+        if (bSettings) ShowPage(false);
+        else PC->ToggleMenu();
+    }
+    return FReply::Handled();
+}
 FReply STriggerMenu::OnKeyDown(const FGeometry&, const FKeyEvent& Event)
 {
     if (Event.GetKey()==EKeys::Escape && PC.IsValid())
@@ -201,7 +279,8 @@ void STriggerMenu::Build()
     }
     else if (Page==5)
     {
-        Body->AddSlot().AutoHeight().Padding(0,24)[Label(TEXT("화면 설정"),32)];
+        Body->AddSlot().AutoHeight().Padding(0,10)[Label(TEXT("설정"),32)];
+        Body->AddSlot().AutoHeight().HAlign(HAlign_Left)[SensitivityControl(Session)];
         Body->AddSlot().AutoHeight().Padding(0,12)[Label(TEXT("그래픽 품질 · 즉시 적용"),18)];
         for(int32 Level=0;Level<4;++Level)
             Body->AddSlot().AutoHeight().Padding(0,5)[Button(TArray<FString>{TEXT("낮음"),TEXT("보통"),TEXT("높음"),TEXT("매우 높음")}[Level],

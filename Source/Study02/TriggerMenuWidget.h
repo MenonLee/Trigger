@@ -1,8 +1,22 @@
 #pragma once
 #include "Widgets/SCompoundWidget.h"
 class ATriggerMenuController;
+class ATriggerCombatController;
 class SVerticalBox;
 class SEditableTextBox;
+
+class STriggerCombatMenu : public SCompoundWidget
+{
+public:
+    SLATE_BEGIN_ARGS(STriggerCombatMenu) {} SLATE_END_ARGS()
+    void Construct(const FArguments&, ATriggerCombatController* Owner);
+    virtual bool SupportsKeyboardFocus() const override { return true; }
+    virtual FReply OnPreviewKeyDown(const FGeometry&, const FKeyEvent& Event) override;
+private:
+    void ShowPage(bool Settings);
+    TWeakObjectPtr<ATriggerCombatController> PC;
+    bool bSettings = false;
+};
 
 class STriggerMenu : public SCompoundWidget
 {

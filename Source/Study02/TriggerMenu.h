@@ -34,6 +34,8 @@ public:
     IOnlineSessionPtr Sessions() const;
     TSharedPtr<FOnlineSessionSearch> Results;
     FString Nickname = TEXT("PLAYER_01"), RoomName = TEXT("트리거 연습방"), Status;
+    float MouseSensitivity = 1.f;
+    void SetMouseSensitivity(float Value);
     bool Busy = false, ReturnToBrowser = false;
     static bool ValidAddress(const FString& Address);
     static FString CleanName(const FString& Value, const FString& Fallback);
@@ -57,7 +59,12 @@ public:
     UPROPERTY(Replicated) bool Ready = false;
     UPROPERTY(Replicated) bool Host = false;
     UPROPERTY(Replicated, BlueprintReadOnly) int32 Deaths = 0;
+    void AssignRoomNickname(const FString& Requested);
+    virtual void SetPlayerName(const FString& Name) override;
+    virtual void CopyProperties(APlayerState* NewState) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
+private:
+    bool bHasRoomNickname = false;
 };
 
 UCLASS()
@@ -101,7 +108,7 @@ class STUDY02_API ATriggerMenuMode : public AGameModeBase
 public:
     ATriggerMenuMode();
     virtual void BeginPlay() override;
-    virtual void PostLogin(APlayerController* Player) override;
+    virtual void GenericPlayerInitialization(AController* Player) override;
     virtual void Logout(AController* Player) override;
     virtual void PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& Error) override;
 };
@@ -137,6 +144,7 @@ public:
     virtual void Tick(float Dt) override;
     virtual void SetupInputComponent() override;
     virtual void UpdateRotation(float DeltaTime) override;
+    virtual bool InputKey(const FInputKeyEventArgs& Params) override;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     UFUNCTION(Server, Reliable) void ServerNickname(const FString& Name);
     void ToggleMenu();

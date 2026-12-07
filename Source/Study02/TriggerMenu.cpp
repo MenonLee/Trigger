@@ -1,5 +1,6 @@
 #include "TriggerMenu.h"
 #include "TriggerMenuWidget.h"
+#include "InputKeyEventArgs.h"
 #include "TriggerMenuStyle.h"
 #include "TriggerMatch.h"
 #include "TriggerCombatArea.h"
@@ -29,6 +30,40 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Components/InputComponent.h"
 
+void ATriggerPlayerState::SetPlayerName(const FString& Name)
+{
+    if (bHasRoomNickname) return;
+    const FString Base = UTriggerSessions::CleanName(Name, TEXT("PLAYER"));
+    TSet<FString> Taken;
+    if (const auto* State = GetWorld()->GetGameState())
+        for (const APlayerState* Other : State->PlayerArray)
+            if (Other && Other != this) Taken.Add(Other->GetPlayerName().ToLower());
+    // The lobby displays these bot slots before their PlayerStates exist.
+    if (Cast<APlayerController>(GetOwner()))
+        for (int32 I = 1; I <= 5; ++I) Taken.Add(FString::Printf(TEXT("bot_%02d"), I));
+
+    FString Candidate = Base;
+    for (int32 I = 2; Taken.Contains(Candidate.ToLower()); ++I)
+    {
+        const FString Suffix = FString::Printf(TEXT("_%d"), I);
+        Candidate = Base.Left(24 - Suffix.Len()) + Suffix;
+    }
+    Super::SetPlayerName(Candidate);
+}
+
+void ATriggerPlayerState::AssignRoomNickname(const FString& Requested)
+{
+    SetPlayerName(Requested);
+    bHasRoomNickname = true;
+}
+
+void ATriggerPlayerState::CopyProperties(APlayerState* NewState)
+{
+    Super::CopyProperties(NewState);
+    if (auto* Next = Cast<ATriggerPlayerState>(NewState))
+        Next->bHasRoomNickname = bHasRoomNickname;
+}
+
 void ATriggerPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
@@ -52,6 +87,7 @@ bool ATriggerLobbyState::CanStart() const
 }
 ATriggerMenuMode::ATriggerMenuMode()
 {
+    bUseSeamlessTravel = true;
     PlayerControllerClass = ATriggerMenuController::StaticClass();
     PlayerStateClass = ATriggerPlayerState::StaticClass();
     GameStateClass = ATriggerLobbyState::StaticClass();
@@ -67,9 +103,9 @@ void ATriggerMenuMode::BeginPlay()
     State->Bots = FMath::Clamp(UGameplayStatics::GetIntOption(OptionsString,TEXT("Bots"),0),0,5);
     Session->Advertise(State->Bots, false);
 }
-void ATriggerMenuMode::PostLogin(APlayerController* Player)
+void ATriggerMenuMode::GenericPlayerInitialization(AController* Player)
 {
-    Super::PostLogin(Player);
+    Super::GenericPlayerInitialization(Player);
     if (auto* P = Player->GetPlayerState<ATriggerPlayerState>())
     {
         P->Host = Player->IsLocalController();
@@ -142,7 +178,7 @@ void ATriggerMenuController::Tick(float Dt)
 void ATriggerMenuController::Rebuild() { if (Menu) Menu->Build(); }
 void ATriggerMenuController::ServerName_Implementation(const FString& Name)
 {
-    if (PlayerState) PlayerState->SetPlayerName(UTriggerSessions::CleanName(Name,TEXT("PLAYER")));
+    if (auto* State = GetPlayerState<ATriggerPlayerState>()) State->AssignRoomNickname(Name);
 }
 void ATriggerMenuController::ServerReady_Implementation()
 {
@@ -180,6 +216,7 @@ void ATriggerMenuController::MenuAction(const FString& Action)
 }
 ATriggerCombatMode::ATriggerCombatMode()
 {
+    bUseSeamlessTravel = true;
     static ConstructorHelpers::FClassFinder<APawn> Pawn(TEXT("/Game/Assets/Weapons/Rifle/Blueprints/BP_DemoCharacter"));
     DefaultPawnClass = Pawn.Class;
     PlayerControllerClass = ATriggerCombatController::StaticClass();
@@ -206,8 +243,22 @@ void ATriggerCombatController::BeginPlay()
 }
 void ATriggerCombatController::ServerNickname_Implementation(const FString& Name)
 {
-    if (PlayerState) PlayerState->SetPlayerName(UTriggerSessions::CleanName(Name,TEXT("PLAYER")));
+    if (auto* State = GetPlayerState<ATriggerPlayerState>()) State->AssignRoomNickname(Name);
 }
+bool ATriggerCombatController::InputKey(const FInputKeyEventArgs& Params)
+{
+    if (Params.Key == EKeys::MouseX || Params.Key == EKeys::MouseY)
+    {
+        if (auto* Settings = GetGameInstance()->GetSubsystem<UTriggerSessions>())
+        {
+            FInputKeyEventArgs Scaled = Params;
+            Scaled.AmountDepressed *= Settings->MouseSensitivity;
+            return Super::InputKey(Scaled);
+        }
+    }
+    return Super::InputKey(Params);
+}
+
 void ATriggerCombatController::UpdateRotation(float DeltaTime)
 {
     if (auto* RiflePawn = Cast<ARifleViewCharacter>(GetPawn()))
@@ -250,13 +301,7 @@ void ATriggerCombatController::ToggleMenu()
         SetIgnoreMoveInput(false); SetIgnoreLookInput(false);
         return;
     }
-    TWeakObjectPtr<ATriggerCombatController> Weak(this);
-    ExitMenu=SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0,0,0,.65f))
-        .HAlign(HAlign_Center).VAlign(VAlign_Center).Padding(20)[SNew(SBox).WidthOverride(480)[SNew(SVerticalBox)
-        +SVerticalBox::Slot().AutoHeight().Padding(8)[SNew(STextBlock).Font(TriggerMenuStyle::Font(18)).ColorAndOpacity(FLinearColor::White).Text(FText::FromString(TEXT("게임은 계속 진행됩니다.")))]
-        +SVerticalBox::Slot().AutoHeight().Padding(8)[SNew(SButton).ButtonStyle(&TriggerMenuStyle::Button(true)).ContentPadding(16).OnClicked_Lambda([Weak]{if(Weak.IsValid())Weak->ToggleMenu();return FReply::Handled();})[SNew(STextBlock).Font(TriggerMenuStyle::Font(18)).Text(FText::FromString(TEXT("계속하기")))]]
-        +SVerticalBox::Slot().AutoHeight().Padding(8)[SNew(SButton).ButtonStyle(&TriggerMenuStyle::Button(true)).ContentPadding(16).OnClicked_Lambda([Weak]{if(Weak.IsValid())Weak->GetGameInstance()->GetSubsystem<UTriggerSessions>()->Leave();return FReply::Handled();})[SNew(STextBlock).Font(TriggerMenuStyle::Font(16)).Text(FText::FromString(TEXT("방 나가기 · 방장이 나가면 게임 종료")))]]
-    ]];
+    ExitMenu = SNew(STriggerCombatMenu, this);
     GetWorld()->GetGameViewport()->AddViewportWidgetContent(ExitMenu.ToSharedRef(),100);
     FInputModeUIOnly Input; Input.SetWidgetToFocus(ExitMenu); SetInputMode(Input); bShowMouseCursor=true;
     SetIgnoreMoveInput(true); SetIgnoreLookInput(true);

@@ -278,6 +278,12 @@ void ARifleViewCharacter::PawnClientRestart()
     OnRep_Health();
     auto* Input = Cast<UEnhancedInputComponent>(InputComponent);
     if (!Input) return;
+    // The rifle demo binds F to global slow motion.
+    Input->KeyBindings.RemoveAll([this](const FInputKeyBinding& Binding)
+    {
+        return Binding.Chord == FInputChord(EKeys::F) && Binding.KeyEvent == IE_Pressed
+            && Binding.KeyDelegate.IsBoundToObject(this);
+    });
     // Replace the pack's separate ADS/speed handlers after Blueprint input delegates are installed.
     const auto& Bindings = Input->GetActionEventBindings();
     for (int32 I = Bindings.Num() - 1; I >= 0; --I)
@@ -423,6 +429,7 @@ void ARifleViewCharacter::ServerFire_Implementation(FRotator Aim)
             ClientConfirmShot(Headshot, Target->Health <= 0.f);
     }
     MulticastFire(bAiming,UPhysicalMaterial::DetermineSurfaceType(Hit.PhysMaterial.Get()),Hit.ImpactPoint);
+    if (MagazineAmmo == 0) ServerReload();
 }
 
 void ARifleViewCharacter::PlayBodySound(USoundWave* Sound, float Volume)
