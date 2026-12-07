@@ -33,14 +33,21 @@ bool UTriggerSessions::EnsureLogin(TFunction<void()> Resume)
     Busy = true;
     Status = TEXT("Epic 계정 로그인 중...");
     LoginHandle = LoginIdentity->AddOnLoginCompleteDelegate_Handle(0, FOnLoginCompleteDelegate::CreateWeakLambda(this,
-        [this, Resume = MoveTemp(Resume)](int32 User, bool Ok, const FUniqueNetId& Id, const FString&)
+        [this, Resume = MoveTemp(Resume)](int32 User, bool Ok, const FUniqueNetId& Id, const FString&) mutable
         {
-            LoginIdentity->ClearOnLoginCompleteDelegate_Handle(User, LoginHandle);
             Busy = false;
-            if (!Ok) { Status = TEXT("Epic 로그인 실패 · 새로고침으로 다시 시도하세요."); return; }
+            if (!Ok)
+            {
+                Status = TEXT("Epic 로그인 실패 · 새로고침으로 다시 시도하세요.");
+                LoginIdentity->ClearOnLoginCompleteDelegate_Handle(User, LoginHandle);
+                return;
+            }
             if (auto* Local = GetGameInstance()->GetFirstGamePlayer())
                 Local->SetCachedUniqueNetId(FUniqueNetIdRepl(LoginIdentity->GetUniquePlayerId(User)));
-            Resume();
+            // Removing the delegate destroys its captures.
+            auto ContinueAfterLogin = MoveTemp(Resume);
+            LoginIdentity->ClearOnLoginCompleteDelegate_Handle(User, LoginHandle);
+            ContinueAfterLogin();
         }));
     if (!LoginIdentity->AutoLogin(0) && LoginHandle.IsValid())
     {
