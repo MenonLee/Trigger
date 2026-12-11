@@ -17,6 +17,8 @@
 #include "GameFramework/SpringArmComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/AudioComponent.h"
+#include "Sound/SoundWave.h"
 #include "Kismet/GameplayStatics.h"
 #include "Net/UnrealNetwork.h"
 #include "Framework/Application/SlateApplication.h"
@@ -232,6 +234,20 @@ void ATriggerCombatMode::PreLogin(const FString& Options, const FString& Address
     const int32 Bots=FMath::Clamp(UGameplayStatics::GetIntOption(OptionsString,TEXT("Bots"),0),0,5);
     if (GetNumPlayers()+Bots>=6) Error=TEXT("Room full");
 }
+void ATriggerCombatController::ClientPlayRadio_Implementation(USoundWave* Sound)
+{
+    if (!Sound || !IsLocalController()) return;
+    if (ActiveRadio.IsValid()) ActiveRadio->Stop();
+    RadioSubtitle = Sound->Subtitles.IsEmpty() ? FText::GetEmpty() : Sound->Subtitles[0].Text;
+    RadioSubtitleEndsAt = GetWorld()->GetAudioTimeSeconds() + Sound->GetDuration();
+    if (UAudioComponent* Radio = UGameplayStatics::CreateSound2D(this, Sound))
+    {
+        Radio->bSuppressSubtitles = true;
+        ActiveRadio = Radio;
+        Radio->Play();
+    }
+}
+
 void ATriggerCombatController::BeginPlay()
 {
     Super::BeginPlay();

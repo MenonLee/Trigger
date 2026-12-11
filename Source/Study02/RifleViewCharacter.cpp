@@ -74,6 +74,10 @@ ARifleViewCharacter::ARifleViewCharacter(const FObjectInitializer& ObjectInitial
     DeathGroan = Wave(TEXT("DeathGroan07"));
     RadioReadySound = Wave(TEXT("ReconRadioReady"));
     DroneReadySound = Wave(TEXT("DroneReady"));
+    DroneLaunchVoice = Wave(TEXT("DroneLaunchVoice"));
+    EnemyDroneVoice = Wave(TEXT("EnemyDroneVoice"));
+    DroneReturnVoice = Wave(TEXT("DroneReturnVoice"));
+    DroneLostVoice = Wave(TEXT("DroneLostVoice"));
     ReconRequestSound = Wave(TEXT("ReconRequest"));
     ReconCompleteSound = Wave(TEXT("ReconComplete"));
     for (const TCHAR* Name : {TEXT("ImpactMetal"),TEXT("ImpactWood")}) Impacts.Add(Wave(Name));
@@ -705,6 +709,11 @@ void ARifleViewCharacter::ServerToggleDrone_Implementation()
     }
     if (!PilotDrone) return;
     bDroneReady=false;
+    for (auto It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+    {
+        if (auto* Listener = Cast<ATriggerCombatController>(It->Get()))
+            Listener->ClientPlayRadio(Listener == PC ? DroneLaunchVoice : EnemyDroneVoice);
+    }
     PilotDrone->OnDestroyed.AddDynamic(this,&ARifleViewCharacter::DroneEnded);
     ServerSetStance(false,false);
     GetCharacterMovement()->StopMovementImmediately();
@@ -714,6 +723,8 @@ void ARifleViewCharacter::ServerToggleDrone_Implementation()
 }
 void ARifleViewCharacter::DroneEnded(AActor* Actor)
 {
+    if (const auto* Drone = Cast<APilotDrone>(Actor); Drone && ATriggerMatchState::AllowsCombat(GetWorld()))
+        PlayRadioMessage(Drone->Hull <= 0.f ? DroneLostVoice : DroneReturnVoice);
     PilotDrone=nullptr;
     if (Health>0) GetCharacterMovement()->SetMovementMode(MOVE_Walking);
     OnRep_Drone();
@@ -774,16 +785,10 @@ void ARifleViewCharacter::OnRep_RadioEarnedAt()
         UGameplayStatics::PlaySound2D(this, RadioReadySound, .75f);
 }
 
-void ARifleViewCharacter::ClientPlayRadio_Implementation(USoundWave* Sound)
+void ARifleViewCharacter::PlayRadioMessage(USoundWave* Sound)
 {
-    if (!Sound || !IsLocallyControlled()) return;
-    RadioSubtitle = Sound->Subtitles.IsEmpty() ? FText::GetEmpty() : Sound->Subtitles[0].Text;
-    RadioSubtitleEndsAt = GetWorld()->GetAudioTimeSeconds() + Sound->GetDuration();
-    if (UAudioComponent* Radio = UGameplayStatics::CreateSound2D(this, Sound))
-    {
-        Radio->bSuppressSubtitles = true;
-        Radio->Play();
-    }
+    if (auto* Pilot = Cast<ATriggerCombatController>(Controller))
+        Pilot->ClientPlayRadio(Sound);
 }
 
 void ARifleViewCharacter::ServerRequestRecon_Implementation()
@@ -791,7 +796,7 @@ void ARifleViewCharacter::ServerRequestRecon_Implementation()
     if (!bRadioReady || Health <= 0 || !ATriggerMatchState::AllowsCombat(GetWorld())) return;
     bRadioReady = false;
     ReconScan.EndsAt = GetWorld()->GetTimeSeconds() + 20.0;
-    ClientPlayRadio(ReconRequestSound);
+    PlayRadioMessage(ReconRequestSound);
     ScanReconContacts();
 }
 
@@ -802,7 +807,7 @@ void ARifleViewCharacter::ScanReconContacts()
     if (Now >= ReconScan.EndsAt || !ATriggerMatchState::AllowsCombat(GetWorld()))
     {
         if (Now >= ReconScan.EndsAt && ATriggerMatchState::AllowsCombat(GetWorld()))
-            ClientPlayRadio(ReconCompleteSound);
+            PlayRadioMessage(ReconCompleteSound);
         GetWorldTimerManager().ClearTimer(ReconTimer);
         ReconScan = FReconScan();
     }

@@ -14,6 +14,7 @@ public:
     UFUNCTION(BlueprintPure) bool IsScoreboardVisible() const;
     UFUNCTION(BlueprintPure) TArray<class APlayerState*> GetScoreboardPlayers() const;
 private:
+    void DrawCombatHUD();
     void DrawScoreboard();
     TWeakObjectPtr<class ATriggerCombatArea> MapArea;
     UPROPERTY() TObjectPtr<class UTexture2D> ArenaMap;

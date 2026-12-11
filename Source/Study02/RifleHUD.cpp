@@ -83,21 +83,15 @@ ARifleHUD::ARifleHUD()
 void ARifleHUD::DrawHUD()
 {
     Super::DrawHUD();
-    const bool bScoreboard = Canvas && bShowHUD && IsScoreboardVisible();
-    if (bScoreboard) DrawScoreboard();
-    const auto* Character = PlayerOwner ? Cast<ARifleViewCharacter>(PlayerOwner->GetPawn()) : nullptr;
-    if (!Canvas || !bShowHUD || !Character) return;
+    DrawCombatHUD();
+    const auto* Pilot = Cast<ATriggerCombatController>(PlayerOwner);
+    if (!Canvas || !bShowHUD || !Pilot) return;
     const float X = Canvas->ClipX * .5f;
-    const float Y = Canvas->ClipY * .5f;
     const float Scale = FMath::Min(Canvas->ClipX / 1920.f, Canvas->ClipY / 1080.f);
-    const float W = Canvas->ClipX / Scale;
-    const float H = Canvas->ClipY / Scale;
-    const FLinearColor White(.92f, .87f, .75f, .98f);
-    const FLinearColor Amber(.95f, .57f, .12f, .98f);
     if (GEngine->bSubtitlesEnabled && !GEngine->bSubtitlesForcedOff &&
-        GetWorld()->GetAudioTimeSeconds() < Character->RadioSubtitleEndsAt && !Character->RadioSubtitle.IsEmpty())
+        GetWorld()->GetAudioTimeSeconds() < Pilot->RadioSubtitleEndsAt && !Pilot->RadioSubtitle.IsEmpty())
     {
-        const FString Line = Character->RadioSubtitle.ToString();
+        const FString Line = Pilot->RadioSubtitle.ToString();
         FSlateFontInfo Font = TriggerMenuStyle::MenuFont(FMath::Max(1, FMath::RoundToInt(16.f * Scale)), true);
         const auto Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
         const float Width = Measure->Measure(Line, Font).X;
@@ -119,6 +113,21 @@ void ARifleHUD::DrawHUD()
         }
         else DrawPart(Line, 0, FLinearColor::White);
     }
+}
+
+void ARifleHUD::DrawCombatHUD()
+{
+    const bool bScoreboard = Canvas && bShowHUD && IsScoreboardVisible();
+    if (bScoreboard) DrawScoreboard();
+    const auto* Character = PlayerOwner ? Cast<ARifleViewCharacter>(PlayerOwner->GetPawn()) : nullptr;
+    if (!Canvas || !bShowHUD || !Character) return;
+    const float X = Canvas->ClipX * .5f;
+    const float Y = Canvas->ClipY * .5f;
+    const float Scale = FMath::Min(Canvas->ClipX / 1920.f, Canvas->ClipY / 1080.f);
+    const float W = Canvas->ClipX / Scale;
+    const float H = Canvas->ClipY / Scale;
+    const FLinearColor White(.92f, .87f, .75f, .98f);
+    const FLinearColor Amber(.95f, .57f, .12f, .98f);
     if (bScoreboard) return;
     auto Rect = [&](float PX, float PY, float Width, float Height, FLinearColor Color)
     {

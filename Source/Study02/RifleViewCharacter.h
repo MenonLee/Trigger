@@ -55,8 +55,6 @@ public:
     UPROPERTY(ReplicatedUsing=OnRep_RadioEarnedAt) double RadioEarnedAt = -1.;
     UFUNCTION() void OnRep_RadioEarnedAt();
     double RadioNoticeStart = -1.;
-    FText RadioSubtitle;
-    double RadioSubtitleEndsAt = 0.;
     void CreditRadioKill();
     void GrantRadio();
     void GrantDrone();
@@ -108,6 +106,10 @@ private:
     UPROPERTY() TObjectPtr<class USoundWave> DeathGroan;
     UPROPERTY() TObjectPtr<class USoundWave> RadioReadySound;
     UPROPERTY() TObjectPtr<class USoundWave> DroneReadySound;
+    UPROPERTY() TObjectPtr<USoundWave> DroneLaunchVoice;
+    UPROPERTY() TObjectPtr<USoundWave> EnemyDroneVoice;
+    UPROPERTY() TObjectPtr<USoundWave> DroneReturnVoice;
+    UPROPERTY() TObjectPtr<USoundWave> DroneLostVoice;
     UPROPERTY() TObjectPtr<USoundWave> ReconRequestSound;
     UPROPERTY() TObjectPtr<USoundWave> ReconCompleteSound;
     double LastHitTime = -1000.;
@@ -122,7 +124,7 @@ private:
     uint8 LifeKills = 0;
     FTimerHandle ReconTimer;
     UFUNCTION(Server, Reliable) void ServerRequestRecon();
-    UFUNCTION(Client, Reliable) void ClientPlayRadio(class USoundWave* Sound);
+    void PlayRadioMessage(class USoundWave* Sound);
     void ScanReconContacts();
     void ToggleCrouchInput();
     virtual void OnStartCrouch(float HeightAdjust,float ScaledHeightAdjust) override;
