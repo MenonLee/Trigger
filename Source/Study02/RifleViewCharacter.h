@@ -59,6 +59,21 @@ public:
     double RadioSubtitleEndsAt = 0.;
     void CreditRadioKill();
     void GrantRadio();
+    void GrantDrone();
+    UFUNCTION(Client, Reliable) void ClientDroneReady();
+    double DroneNoticeStart = -1.;
+    UPROPERTY(ReplicatedUsing=OnRep_Drone) TObjectPtr<class APilotDrone> PilotDrone;
+    UPROPERTY(Replicated) bool bDroneReady = false;
+    UPROPERTY(VisibleAnywhere) TObjectPtr<class UStaticMeshComponent> DataPad;
+    UPROPERTY() TObjectPtr<class UTextureRenderTarget2D> LinkFrame;
+    double PadRaisedAt = -1.;
+    double PadLoweredAt = -1.;
+    bool IsHoldingDronePad() const { return Health > 0 && (PilotDrone || PadLoweredAt >= 0.); }
+    void ToggleDrone();
+    UFUNCTION(Server,Reliable) void ServerToggleDrone();
+    UFUNCTION() void DroneEnded(AActor* Actor);
+    UFUNCTION() void OnRep_Drone();
+    bool IsDronePractice() const;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat") float MaxHealth = 100.f;
     UPROPERTY(ReplicatedUsing=OnRep_Health, BlueprintReadOnly, Category="Combat") float Health = 100.f;
     UPROPERTY(ReplicatedUsing=OnRep_Magazine, BlueprintReadOnly, Category="Combat") int32 MagazineAmmo = 30;
@@ -66,6 +81,7 @@ public:
     UPROPERTY(Replicated, BlueprintReadOnly, Category="Combat") float OutOfBoundsDeadline = 0;
     UPROPERTY(Replicated, BlueprintReadOnly, Category="Combat") float ProtectionEndsAt = 0;
     void UpdateCombatArea(bool Inside);
+    UFUNCTION(Client, Reliable) void ClientConfirmShot(bool Headshot, bool Killed);
     float HitFeedbackOpacity() const;
     FVector HitSourceDirection() const { return LastHitDirection; }
 
@@ -83,7 +99,6 @@ private:
     UFUNCTION(NetMulticast, Unreliable) void MulticastFire(bool Aimed, uint8 ImpactSurface, FVector_NetQuantize ImpactPoint);
     UFUNCTION(NetMulticast, Reliable) void MulticastReload(bool Empty);
     UFUNCTION(Client, Unreliable) void ClientShowHit(FVector_NetQuantizeNormal SourceDirection);
-    UFUNCTION(Client, Reliable) void ClientConfirmShot(bool Headshot, bool Killed);
     UPROPERTY() TObjectPtr<class USoundWave> BodyHitSound;
     UPROPERTY() TArray<TObjectPtr<class USoundWave>> HurtGrunts;
     float NextHurtGruntTime = 0.f;
@@ -92,6 +107,7 @@ private:
     UPROPERTY() TObjectPtr<class USoundWave> KillSound;
     UPROPERTY() TObjectPtr<class USoundWave> DeathGroan;
     UPROPERTY() TObjectPtr<class USoundWave> RadioReadySound;
+    UPROPERTY() TObjectPtr<class USoundWave> DroneReadySound;
     UPROPERTY() TObjectPtr<USoundWave> ReconRequestSound;
     UPROPERTY() TObjectPtr<USoundWave> ReconCompleteSound;
     double LastHitTime = -1000.;
@@ -108,8 +124,7 @@ private:
     UFUNCTION(Server, Reliable) void ServerRequestRecon();
     UFUNCTION(Client, Reliable) void ClientPlayRadio(class USoundWave* Sound);
     void ScanReconContacts();
-    void StartCrouchInput();
-    void StopCrouchInput();
+    void ToggleCrouchInput();
     virtual void OnStartCrouch(float HeightAdjust,float ScaledHeightAdjust) override;
     virtual void OnEndCrouch(float HeightAdjust,float ScaledHeightAdjust) override;
     void RegenerateHealth();

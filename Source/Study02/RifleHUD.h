@@ -18,7 +18,11 @@ private:
     TWeakObjectPtr<class ATriggerCombatArea> MapArea;
     UPROPERTY() TObjectPtr<class UTexture2D> ArenaMap;
     UPROPERTY() TObjectPtr<class UTexture2D> RadioIcon;
+    UPROPERTY() TObjectPtr<class UTexture2D> DroneIcon;
+    UPROPERTY() TObjectPtr<class UTexture2D> DroneBezel;
+    UPROPERTY() TObjectPtr<class UTexture2D> DroneMark;
     UPROPERTY() TObjectPtr<class UTexture2D> RadioKey;
+    UPROPERTY() TObjectPtr<class UTexture2D> DroneKey;
     UPROPERTY() TObjectPtr<class UTexture2D> PlayerArrow;
     UPROPERTY() TObjectPtr<class UTexture2D> HealthTicks;
     UPROPERTY() TObjectPtr<class UTexture2D> DialMarks;

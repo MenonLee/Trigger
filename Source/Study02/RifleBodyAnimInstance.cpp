@@ -6,6 +6,7 @@
 #include "Animation/AnimationPoseData.h"
 #include "AnimationRuntime.h"
 #include "TwoBoneIK.h"
+#include "Components/StaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "UObject/ConstructorHelpers.h"
@@ -43,6 +44,8 @@ struct FRifleBodyProxy : FAnimInstanceProxy
     TArray<int32> ArmMapping;
     TArray<FTransform> HipHold, AimHold;
     TWeakObjectPtr<USkeletalMesh> HoldMesh;
+    bool bHoldPad = false;
+    FTransform PadInBody;
     float LiveArmWeight = 0;
     FTransform LeftHandToRight;
     bool bHasHandTargets = false;
@@ -105,6 +108,11 @@ struct FRifleBodyProxy : FAnimInstanceProxy
         auto* Arms = Character->FirstPersonHands.Get();
         auto* Body = Character->GetMesh();
         if (!Arms || !Arms->GetSkeletalMeshAsset() || !Body->GetSkeletalMeshAsset()) return;
+        bHoldPad = Character->IsHoldingDronePad();
+        if (bHoldPad)
+        {
+            PadInBody = Character->DataPad->GetComponentTransform().GetRelativeTransform(Body->GetComponentTransform());
+        }
         ArmPose = Arms->GetBoneSpaceTransforms();
         const auto& SourceRef = Arms->GetSkeletalMeshAsset()->GetRefSkeleton();
         if (HoldMesh.Get() != Arms->GetSkeletalMeshAsset())
@@ -223,6 +231,60 @@ struct FRifleBodyProxy : FAnimInstanceProxy
         Pose[Lower] = B.GetRelativeTransform(A);
         Pose[Hand] = C.GetRelativeTransform(B);
         return C;
+    }
+
+    void GripPad(FCompactPose& Pose, FCompactPoseBoneIndex Hand, bool bRight)
+    {
+        // Pad mesh axes: X down the display, Y out of the glass, Z across to the right.
+        const float Side = bRight ? 1.f : -1.f;
+        const float FingerAxis = -Side; // The Quantum skeleton mirrors the hand bones.
+        const FVector KnuckleDirection(-.45f, -.80f, .40f * Side);
+        const FQuat WristRotation = PadInBody.GetRotation() * FRotationMatrix::MakeFromXZ(
+            KnuckleDirection * FingerAxis, FVector(-Side, 0, 0)).ToQuat();
+        const FVector MiddleKnuckle = PadInBody.TransformPosition(FVector(10, -8, 100 * Side));
+        const FVector Wrist = MiddleKnuckle - WristRotation.RotateVector(FVector(9.45f * FingerAxis, 0, 0));
+        FCSPose<FCompactPose> Arm;
+        Arm.InitPose(Pose);
+        FitArm(Pose, Arm, Hand, FTransform(WristRotation, Wrist), -Side);
+
+        FCSPose<FCompactPose> Fingers;
+        Fingers.InitPose(Pose);
+        const FBoneContainer& Bones = Pose.GetBoneContainer();
+        // The thumb rests on the front bezel; the other fingers curl around the outer rail.
+        static const FName Roots[2][5] = {
+            {TEXT("thumb_01_l"),TEXT("index_01_l"),TEXT("middle_01_l"),TEXT("ring_01_l"),TEXT("pinky_01_l")},
+            {TEXT("thumb_01_r"),TEXT("index_01_r"),TEXT("middle_01_r"),TEXT("ring_01_r"),TEXT("pinky_01_r")}
+        };
+        for (int32 Digit=0; Digit<5; ++Digit)
+        {
+            int32 MeshIndex = Bones.GetReferenceSkeleton().FindBoneIndex(Roots[bRight][Digit]);
+            if (MeshIndex == INDEX_NONE) continue;
+            for (int32 Joint=0; Joint<3; ++Joint)
+            {
+                // Each imported phalanx chain is contiguous in the reference skeleton.
+                const auto Bone = Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(MeshIndex + Joint));
+                if (Bone == INDEX_NONE) break;
+                const auto Parent = Pose.GetParentBoneIndex(Bone);
+                const FTransform ParentCS = Fingers.GetComponentSpaceTransform(Parent);
+                FTransform Phalanx = Pose[Bone] * ParentCS;
+                FVector Direction;
+                if (Digit==0)
+                {
+                    static const FVector ThumbArc[] = {{-.85f,-.48f,.20f},{-.94f,-.25f,-.18f},{-.90f,-.04f,-.36f}};
+                    const FVector Axis = ThumbArc[Joint];
+                    Direction = PadInBody.TransformVectorNoScale(FVector(Axis.X,Axis.Y,Axis.Z*Side)).GetSafeNormal();
+                }
+                else
+                {
+                    const float Curl[] = {-.42f, -.06f, .32f};
+                    Direction = PadInBody.TransformVectorNoScale(FVector(-.12f, Curl[Joint], -Side)).GetSafeNormal();
+                }
+                const FVector Along = Phalanx.GetRotation().GetAxisX() * FingerAxis;
+                Phalanx.SetRotation(FQuat::FindBetweenNormals(Along,Direction) * Phalanx.GetRotation());
+                Pose[Bone].SetRotation(ParentCS.GetRotation().Inverse() * Phalanx.GetRotation());
+                Fingers.SetComponentSpaceTransform(Bone,Phalanx);
+            }
+        }
     }
 
     void CopyLegs(FPoseContext& Base, const FPoseContext& Legs)
@@ -344,10 +406,10 @@ struct FRifleBodyProxy : FAnimInstanceProxy
         for (FCompactPoseBoneIndex I : Output.Pose.ForEachBoneIndex())
         {
             const int32 MeshIndex = Bones.MakeMeshPoseIndex(I).GetInt();
-            if (ArmMapping.IsValidIndex(MeshIndex) && ArmPose.IsValidIndex(ArmMapping[MeshIndex]))
+            if (!bHoldPad && ArmMapping.IsValidIndex(MeshIndex) && ArmPose.IsValidIndex(ArmMapping[MeshIndex]))
                 Output.Pose[I].SetRotation(ArmPose[ArmMapping[MeshIndex]].GetRotation());
         }
-        const float TorsoPitch = AimPitch > 0.f ? AimPitch * .32f : AimPitch;
+        const float TorsoPitch = bHoldPad ? 0.f : (AimPitch > 0.f ? AimPitch * .32f : AimPitch);
         if (bHasHandTargets)
         {
             const auto Right = Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(Bones.GetReferenceSkeleton().FindBoneIndex(TEXT("hand_r"))));
@@ -367,9 +429,17 @@ struct FRifleBodyProxy : FAnimInstanceProxy
                     RightTarget.SetLocation(Pivot + Raise.RotateVector(RightTarget.GetLocation() - Pivot));
                     RightTarget.SetRotation(Raise * RightTarget.GetRotation());
                 }
-                const FTransform RightHand = FitArm(Output.Pose, CS, Right, RightTarget, -1.f);
-                // Preserve the animated grip relation, including the left hand leaving the gun during reload.
-                FitArm(Output.Pose, CS, Left, LeftHandToRight * RightHand, 1.f);
+                if (bHoldPad)
+                {
+                    GripPad(Output.Pose,Right,true);
+                    GripPad(Output.Pose,Left,false);
+                }
+                else
+                {
+                    const FTransform RightHand = FitArm(Output.Pose, CS, Right, RightTarget, -1.f);
+                    // Preserve the animated grip relation, including the left hand leaving the gun during reload.
+                    FitArm(Output.Pose, CS, Left, LeftHandToRight * RightHand, 1.f);
+                }
             }
         }
         const int32 SpineIndex = Bones.GetReferenceSkeleton().FindBoneIndex(TEXT("spine_03"));

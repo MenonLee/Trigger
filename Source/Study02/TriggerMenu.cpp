@@ -1,4 +1,5 @@
 #include "TriggerMenu.h"
+#include "PilotDrone.h"
 #include "TriggerMenuWidget.h"
 #include "InputKeyEventArgs.h"
 #include "TriggerMenuStyle.h"
@@ -264,6 +265,30 @@ void ATriggerCombatController::UpdateRotation(float DeltaTime)
 {
     if (auto* RiflePawn = Cast<ARifleViewCharacter>(GetPawn()))
     {
+        if (auto* Drone=RiflePawn->PilotDrone.Get())
+        {
+            const double Now=GetWorld()->GetTimeSeconds();
+            if (Now-RiflePawn->PadRaisedAt<.85) return;
+            if (GetViewTarget()!=Drone)
+            {
+                DroneLook=Drone->GetActorRotation();
+                SetViewTarget(Drone);
+                RiflePawn->GetMesh()->UnHideBoneByName(TEXT("head"));
+            }
+            float DX=0,DY=0;
+            if (!ExitMenu && !ResultsMenu) GetInputMouseDelta(DX,DY);
+            DroneLook.Yaw=FRotator::NormalizeAxis(DroneLook.Yaw+DX*.24f);
+            DroneLook.Pitch=FMath::Clamp(DroneLook.Pitch+DY*.24f,-80.f,65.f);
+            if (Now>=NextDroneInput)
+            {
+                NextDroneInput=Now+.025;
+                auto Axis=[&](FKey A,FKey B){return float(IsInputKeyDown(A))-float(IsInputKeyDown(B));};
+                const FVector Move(Axis(EKeys::W,EKeys::S),Axis(EKeys::D,EKeys::A),Axis(EKeys::SpaceBar,EKeys::LeftControl));
+                Drone->ServerCommand(ExitMenu || ResultsMenu ? FVector::ZeroVector : Move.GetClampedToMaxSize(1.),DroneLook,
+                    !ExitMenu && !ResultsMenu && IsInputKeyDown(EKeys::LeftMouseButton));
+            }
+            return;
+        }
         USpringArmComponent* Boom = RiflePawn->ThirdPersonBoom;
         const bool bOrbit = RiflePawn->bThirdPerson && RiflePawn->Health > 0 && !ExitMenu && !ResultsMenu
             && (IsInputKeyDown(EKeys::LeftAlt) || IsInputKeyDown(EKeys::RightAlt));
@@ -288,8 +313,14 @@ void ATriggerCombatController::UpdateRotation(float DeltaTime)
 void ATriggerCombatController::SetupInputComponent()
 {
     Super::SetupInputComponent();
+    InputComponent->BindKey(EKeys::Four,IE_Pressed,this,&ATriggerCombatController::ToggleDrone);
     InputComponent->BindKey(EKeys::Escape,IE_Pressed,this,&ATriggerCombatController::ToggleMenu);
     InputComponent->BindKey(EKeys::M,IE_Pressed,this,&ATriggerCombatController::ToggleTacticalMap);
+}
+void ATriggerCombatController::ToggleDrone()
+{
+    if (ExitMenu || ResultsMenu || bTacticalMapOpen) return;
+    if (auto* Fighter=Cast<ARifleViewCharacter>(GetPawn())) Fighter->ToggleDrone();
 }
 void ATriggerCombatController::ToggleTacticalMap()
 {
@@ -334,7 +365,7 @@ void ATriggerCombatMode::BeginPlay()
     MatchSeconds = FMath::Clamp(UGameplayStatics::GetIntOption(OptionsString,TEXT("MatchSeconds"),600),10,3600);
     MatchBots = FMath::Clamp(UGameplayStatics::GetIntOption(OptionsString, TEXT("Bots"), 0),0,5);
 #if WITH_EDITOR
-    bReconPractice = GetWorld()->WorldType == EWorldType::PIE && GetNetMode() == NM_Standalone
+    bReconPractice = GetNetMode() == NM_Standalone
         && GetWorld()->GetMapName().EndsWith(TEXT("PostApo_Rifle_Test"))
         && !UGameplayStatics::HasOption(OptionsString, TEXT("Bots"));
 #endif
@@ -349,6 +380,42 @@ void ATriggerCombatMode::BeginPlay()
     }
 }
 #if WITH_EDITOR
+void ATriggerCombatMode::UpdatePracticeDrone(APawn* Observer, double Now)
+{
+    if (PracticeObserver.Get() != Observer)
+    {
+        if (PracticeDrone.IsValid()) PracticeDrone->Destroy();
+        PracticeObserver = Observer;
+        NextTargetSpawn = Now;
+    }
+    if (PracticeDrone.IsValid())
+    {
+        NextTargetSpawn = Now + 3.;
+        return;
+    }
+    if (Now < NextTargetSpawn) return;
+    NextTargetSpawn = Now + 1.;
+    const FVector Eye = Observer->GetPawnViewLocation();
+    const FRotator Facing(0,Observer->GetControlRotation().Yaw,0);
+    const FCollisionQueryParams Query(SCENE_QUERY_STAT(PracticeDroneClearance),false,Observer);
+    for (const float Angle : {0.f, 30.f, -30.f, 60.f, -60.f, 100.f, -100.f, 180.f})
+    {
+        const FVector Direction = Facing.Vector().RotateAngleAxis(Angle,FVector::UpVector);
+        const FVector Position = Eye + Direction*330.f + FVector(0,0,75);
+        if (GetWorld()->SweepTestByChannel(Eye,Position,FQuat::Identity,ECC_Visibility,FCollisionShape::MakeSphere(69.f),Query)) continue;
+        FActorSpawnParameters Params;
+        Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::DontSpawnIfColliding;
+        if (auto* Target = GetWorld()->SpawnActor<APilotDrone>(Position,(-Direction).Rotation(),Params))
+        {
+            // A stationary target keeps the real drone mesh, collision and damage handling.
+            Target->SetActorTickEnabled(false);
+            Target->SetLifeSpan(0.f);
+            PracticeDrone = Target;
+            break;
+        }
+    }
+}
+
 void ATriggerCombatMode::SpawnReconTargets(APawn* Observer)
 {
     for (const bool bNear : {true, false})
@@ -417,8 +484,14 @@ void ATriggerCombatMode::Tick(float Dt)
     {
         auto* PC = GetWorld()->GetFirstPlayerController();
         auto* Observer = PC ? Cast<ARifleViewCharacter>(PC->GetPawn()) : nullptr;
-        if (Observer && Observer->Health > 0 && !Observer->bRadioReady && Observer->ReconScan.EndsAt == 0.)
-            Observer->GrantRadio();
+        if (Observer && Observer->Health > 0 && !Observer->PilotDrone)
+        {
+            UpdatePracticeDrone(Observer,Now);
+            if (!Observer->bRadioReady && Observer->ReconScan.EndsAt == 0.)
+                Observer->GrantRadio();
+            if (!Observer->bDroneReady && Now - Observer->RadioEarnedAt >= 3.)
+                Observer->GrantDrone();
+        }
     }
 #endif
     if (State->Phase == ETriggerMatchPhase::Playing) CheckMatchEnd();
@@ -494,6 +567,10 @@ void ATriggerCombatController::Tick(float Dt)
     if (IsLocalController())
     {
         const auto* Fighter = Cast<ARifleViewCharacter>(GetPawn());
+        // Replication may deliver the old corpse's camera update after possession of the replacement pawn.
+        const auto* ViewedBody = Cast<ARifleViewCharacter>(GetViewTarget());
+        if (Fighter && Fighter->Health>0 && !Fighter->PilotDrone && ViewedBody && ViewedBody!=Fighter && ViewedBody->Health<=0)
+            SetViewTarget(GetPawn());
         int32 Seconds = INDEX_NONE;
         if (Fighter && Fighter->OutOfBoundsDeadline > 0)
             Seconds = FMath::Max(0,FMath::CeilToInt(Fighter->OutOfBoundsDeadline-State->GetServerWorldTimeSeconds()));

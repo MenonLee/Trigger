@@ -1,0 +1,4 @@
+Tactical Data Pad by yronthal
+https://sketchfab.com/3d-models/tactical-data-pad-5ba51801f8b14b479b1aceec00347b1c
+CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+Imported from GLB, scaled and oriented for landscape use with a runtime video overlay.

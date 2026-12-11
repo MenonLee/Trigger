@@ -1,4 +1,8 @@
 #include "RifleHUD.h"
+#include "PilotDrone.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "Components/StaticMeshComponent.h"
+#include "GameFramework/GameStateBase.h"
 #include "RifleViewCharacter.h"
 #include "RifleKillFeed.h"
 #include "TriggerMatch.h"
@@ -51,8 +55,16 @@ ARifleHUD::ARifleHUD()
     RifleIcon = Icon.Object;
     static ConstructorHelpers::FObjectFinder<UTexture2D> RadioAsset(TEXT("/Game/Game/UI/CombatHUD/T_ReconRadio"));
     RadioIcon = RadioAsset.Object;
+    static ConstructorHelpers::FObjectFinder<UTexture2D> DroneAsset(TEXT("/Game/Game/UI/CombatHUD/T_DroneIcon"));
+    DroneIcon = DroneAsset.Object;
+    static ConstructorHelpers::FObjectFinder<UTexture2D> BezelAsset(TEXT("/Game/Game/UI/DronePad/AerisBezel"));
+    static ConstructorHelpers::FObjectFinder<UTexture2D> MarkAsset(TEXT("/Game/Game/UI/DronePad/AerisMark"));
+    DroneBezel = BezelAsset.Object;
+    DroneMark = MarkAsset.Object;
     static ConstructorHelpers::FObjectFinder<UTexture2D> KeyAsset(TEXT("/Game/Game/UI/CombatHUD/T_ReconKey3"));
     RadioKey = KeyAsset.Object;
+    static ConstructorHelpers::FObjectFinder<UTexture2D> DroneKeyAsset(TEXT("/Game/Game/UI/CombatHUD/T_DroneKey4"));
+    DroneKey = DroneKeyAsset.Object;
     static ConstructorHelpers::FObjectFinder<UTexture2D> ArenaMapAsset(TEXT("/Game/Game/UI/CombatHUD/T_ArenaMap"));
     ArenaMap = ArenaMapAsset.Object;
     static ConstructorHelpers::FObjectFinder<UTexture2D> PlayerArrowAsset(TEXT("/Game/Game/UI/CombatHUD/T_PlayerArrow"));
@@ -112,9 +124,8 @@ void ARifleHUD::DrawHUD()
     {
         DrawRect(Color, PX * Scale, PY * Scale, Width * Scale, Height * Scale);
     };
-    auto Text = [&](const FString& Value, float PX, float PY, float Size, FLinearColor Color, bool Center = false, bool Right = false)
+    auto DrawLabel = [&](const FString& Value, float PX, float PY, const FSlateFontInfo& Font, FLinearColor Color, bool Center, bool Right)
     {
-        const FSlateFontInfo Font=TriggerMenuStyle::MenuFont(FMath::Max(1,FMath::RoundToInt(Size*18.f*Scale)),Size>=1.8f);
         FCanvasTextItem Item(FVector2D(FMath::RoundToFloat(PX * Scale), FMath::RoundToFloat(PY * Scale)),
             FText::FromString(Value), Font, Color);
         Item.Font=GEngine->GetMediumFont();
@@ -124,6 +135,27 @@ void ARifleHUD::DrawHUD()
         Item.EnableShadow(FLinearColor(0, 0, 0, .55f), FVector2D(1, 1));
         Canvas->DrawItem(Item);
         return Width / Scale;
+    };
+    auto Text = [&](const FString& Value, float PX, float PY, float Size, FLinearColor Color, bool Center=false, bool Right=false)
+    {
+        const auto Font=TriggerMenuStyle::MenuFont(FMath::Max(1,FMath::RoundToInt(Size*18.f*Scale)),Size>=1.8f);
+        return DrawLabel(Value,PX,PY,Font,Color,Center,Right);
+    };
+    auto DrawCompass = [&](float Heading, float LabelY, float TickY, FLinearColor Ink)
+    {
+        const float Yaw = FRotator::ClampAxis(Heading);
+        const int32 Base = FMath::FloorToInt(Yaw / 10.f);
+        const float Center = W * .5f;
+        for (int32 Step = Base - 4; Step <= Base + 5; ++Step)
+        {
+            const float Offset = (Step * 10.f - Yaw) * 5.5f;
+            if (FMath::Abs(Offset) > 220.f) continue;
+            const float Tick = Center + Offset;
+            const bool Major = Step % 2 == 0;
+            Rect(Tick, TickY, 2, Major ? 11 : 6, Ink);
+            if (Major) Text(FString::Printf(TEXT("%03d"), (Step * 10 + 360) % 360), Tick, LabelY, .9f, Ink, true);
+        }
+        Rect(Center-1, TickY+9, 2, 10, Amber);
     };
     auto Icon = [&](float PX, float PY, float Width)
     {
@@ -137,6 +169,154 @@ void ARifleHUD::DrawHUD()
             DrawTexture(Texture,Left*Scale,Top*Scale,Width*Fraction*Scale,Height*Scale,
                 0,0,Fraction,1,Tint,BLEND_Translucent,1,false,Angle,FVector2D(.5f,.5f));
     };
+    const APlayerState* Player = PlayerOwner->PlayerState;
+    const AGameStateBase* Match = GetWorld()->GetGameState();
+    auto DrawKillFeed = [&]()
+    {
+        auto KillRow = [&](const FString& Killer, const FString& Victim, float Top, FLinearColor KillerColor, bool bDroneKill)
+        {
+            const auto Font=TriggerMenuStyle::MenuFont(FMath::Max(1,FMath::RoundToInt(.85f*18*Scale)));
+            const auto Measure=FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+            const float RowWidth=(Measure->Measure(Killer,Font).X+Measure->Measure(Victim,Font).X)/Scale+92;
+            Sprite(TextShade,W-66-RowWidth,Top-17,RowWidth+54,60);
+            const float VictimWidth = Text(Victim, W - 40, Top, .85f, White, false, true);
+            const float IconLeft = W - 40 - VictimWidth - 16 - 60;
+            if (bDroneKill) Sprite(DroneIcon, IconLeft+8, Top-2, 44, 29, White);
+            else Icon(IconLeft, Top + 3, 60);
+            Text(Killer, IconLeft - 16, Top, .85f, KillerColor, false, true);
+        };
+        if (const ARifleKillFeed* Feed = ARifleKillFeed::Find(GetWorld()))
+        {
+            const float Now = Match ? Match->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+            float Top = Character->PilotDrone ? H*.105f : 40.f;
+            for (const FRifleKillEntry& Entry : Feed->Entries)
+            {
+                if (Now - Entry.ServerTime >= ARifleKillFeed::DisplaySeconds) continue;
+                KillRow(Entry.KillerName, Entry.VictimName, Top, Player && Player->GetPlayerId() == Entry.KillerId ? Amber : White, Entry.bDroneKill);
+                Top += 35;
+            }
+        }
+    };
+    if (auto* Drone=Character->PilotDrone.Get())
+    {
+        const double Age=GetWorld()->GetTimeSeconds()-Character->PadRaisedAt;
+        const auto Mint=FLinearColor(.71f,.79f,.56f);
+        if (Age < .85 && Character->LinkFrame && Character->Health>0)
+        {
+            const FTransform Pad=Character->DataPad->GetComponentTransform();
+            auto Corner=[&](float Vertical,float Horizontal)
+            {
+                const FVector Pixel=Project(Pad.TransformPosition(FVector(Vertical,8,Horizontal)));
+                return FVector2D(Pixel.X,Pixel.Y);
+            };
+            const auto TL=Corner(-42,-59),TR=Corner(-42,65),BL=Corner(27,-59),BR=Corner(27,65);
+            FCanvasUVTri A,B;
+            A.V0_Pos=TL; A.V1_Pos=TR; A.V2_Pos=BL;
+            A.V0_UV={0,0}; A.V1_UV={1,0}; A.V2_UV={0,1};
+            B.V0_Pos=BL; B.V1_Pos=TR; B.V2_Pos=BR;
+            B.V0_UV={0,1}; B.V1_UV={1,0}; B.V2_UV={1,1};
+            A.V0_Color=A.V1_Color=A.V2_Color=B.V0_Color=B.V1_Color=B.V2_Color=FLinearColor(.60f,.82f,.66f);
+            Canvas->K2_DrawTriangle(Character->LinkFrame,{A,B});
+        }
+        if (Age>=.48 && Age<1.03)
+        {
+            const float Noise=FMath::Clamp(1.f-FMath::Abs(float(Age)-.83f)/.35f,0.f,1.f);
+            FRandomStream Frame(FMath::FloorToInt(Age*55));
+            Rect(0,0,W,H,FLinearColor(.06f,.12f,.10f,.58f*Noise));
+            for (float Row=0;Row<H;Row+=5)
+            {
+                const float V=Frame.FRand();
+                Rect(Frame.FRandRange(-W*.3f,W*.4f),Row,Frame.FRandRange(W*.15f,W),Frame.FRandRange(1,4),FLinearColor(V,V,V,Noise*.65f));
+            }
+        }
+        if (Age<.85) return;
+        const auto* State=GetWorld()->GetGameState();
+        const float Left=FMath::Max(0.,Drone->EndsAt-(State?State->GetServerWorldTimeSeconds():GetWorld()->GetTimeSeconds()));
+        const float CX=W*.5f,CY=H*.5f;
+        const float Yaw=FRotator::ClampAxis(Drone->GetActorRotation().Yaw);
+        const float Lum=GetWorld()->GetTimeSeconds()-Drone->LastFlash<.08 ? 1.f : .72f;
+        const FLinearColor Sight(Lum,Lum,Lum);
+        Sprite(DroneBezel,0,0,W,H);
+        const float HeaderY=H*.058f;
+        Sprite(DroneMark,W*.038f,HeaderY-19,59,39);
+        Rect(W*.079f,HeaderY-14,1,30,Mint);
+        static const TSharedPtr<const FCompositeFont> InstrumentFace=MakeShared<FCompositeFont>(TEXT("SemiBold"),
+            FPaths::ProjectContentDir()/TEXT("Slate/Fonts/Rajdhani-SemiBold.ttf"),EFontHinting::Default,EFontLoadingPolicy::LazyLoad);
+        auto PadText = [&](const FString& Value, float PX, float PY, float Size, FLinearColor Color, bool Center=false, bool Right=false)
+        {
+            FSlateFontInfo Font(InstrumentFace,FMath::Max(1,FMath::RoundToInt(Size*20.f*Scale)));
+            Font.LetterSpacing = Size>=1.5f ? 65 : 24;
+            return DrawLabel(Value,PX,PY,Font,Color,Center,Right);
+        };
+        PadText(TEXT("AERIS"),W*.09f,HeaderY-23,1.65f,White);
+        PadText(TEXT("EO-01"),W*.153f,HeaderY-16,1.2f,Mint);
+        const int32 CenterBearing=FMath::RoundToInt(Yaw/5.f)*5;
+        for (int32 Bearing=CenterBearing-30; Bearing<=CenterBearing+30; Bearing+=5)
+        {
+            const float Offset=(Bearing-Yaw)*11.f;
+            if (FMath::Abs(Offset)>315.f) continue;
+            const bool Major=Bearing%10==0;
+            Rect(CX+Offset,HeaderY+16,1.5f,Major?12:6,Mint);
+            if (Major) PadText(FString::Printf(TEXT("%03d"),(Bearing+360)%360),CX+Offset,HeaderY-24,1.1f,
+                FMath::Abs(Bearing-Yaw)<5.f?Amber:White,true);
+        }
+        Rect(CX-1.5f,HeaderY+9,3,22,Amber);
+        Rect(W*.817f,HeaderY-3,8,8,Amber);
+        PadText(TEXT("LIVE"),W*.828f,HeaderY-16,1.2f,Amber);
+        Rect(W*.878f,HeaderY-12,1,26,Mint);
+        PadText(TEXT("VECTOR 2"),W*.96f,HeaderY-16,1.2f,Mint,false,true);
+        Rect(CX-29,CY,19,2,Sight); Rect(CX+10,CY,19,2,Sight);
+        Rect(CX,CY-29,2,19,Sight); Rect(CX,CY+10,2,19,Sight);
+        Rect(CX-1,CY-1,3,3,Mint);
+        const float Pitch=FRotator::NormalizeAxis(Drone->GetActorRotation().Pitch);
+        for (int32 Mark=-60;Mark<=60;Mark+=15)
+        {
+            const float Row=CY+(Pitch-Mark)*7.5f;
+            if (FMath::Abs(Row-CY)>125.f) continue;
+            const float Span=Mark==0?64.f:40.f;
+            Rect(CX-95-Span,Row,Span,1.5f,Mint);
+            Rect(CX+95,Row,Span,1.5f,Mint);
+            PadText(FString::Printf(TEXT("%+d"),Mark),CX+104+Span,Row-9,.78f,Mint);
+        }
+        const FLinearColor Glass(.025f,.032f,.021f,.82f);
+        const float Alt=(Drone->GetActorLocation().Z-Drone->LaunchHeight)/100.f;
+        const float AltX=W*.018f;
+        Rect(AltX,CY-228,102,476,Glass);
+        PadText(TEXT("REL ALT"),AltX+12,CY-220,1.f,White);
+        Rect(AltX+12,CY-173,1,384,Mint);
+        const int32 AltBand=FMath::RoundToInt(Alt/2.5f);
+        for (int32 Band=AltBand-5; Band<=AltBand+5; ++Band)
+        {
+            const float Meters=Band*2.5f;
+            const float Offset=(Meters-Alt)*19.f;
+            if (Offset>173 || Offset< -211) continue;
+            Rect(AltX+12,CY-Offset,16,1.5f,Mint);
+            if (FMath::Abs(Offset)>20) PadText(FString::Printf(TEXT("%+.1f"),Meters),AltX+33,CY-Offset-11,.83f,Mint);
+        }
+        Rect(AltX+18,CY-17,102,34,Amber);
+        Rect(AltX+20,CY-15,98,30,FLinearColor(.035f,.028f,.012f));
+        PadText(FString::Printf(TEXT("%+.1f m"),Alt),AltX+68,CY-15,1.05f,Amber,true);
+
+        const float Integrity=FMath::Clamp(Drone->Hull/APilotDrone::MaxHull,0.f,1.f);
+        const float HullX=W*.982f-84;
+        Rect(HullX,CY-212,84,432,Glass);
+        PadText(TEXT("HULL"),HullX+42,CY-204,1.f,White,true);
+        for (int32 I=0; I<16; ++I)
+            Rect(HullX+18,CY+154-I*21,48,16,I<FMath::CeilToInt(Integrity*16)?Mint:FLinearColor(.12f,.14f,.10f));
+        PadText(FString::Printf(TEXT("%d%%"),FMath::CeilToInt(Integrity*100)),HullX+42,CY+175,1.1f,Amber,true);
+
+        const float FooterY=H*.934f;
+        PadText(TEXT("LINK TIME"),W*.039f,FooterY-14,1.05f,White);
+        PadText(FString::Printf(TEXT("00:%02d"),FMath::CeilToInt(Left)),W*.114f,FooterY-22,1.55f,Amber);
+        const float BarW=W*.23f;
+        Rect(W*.182f,FooterY-4,BarW,10,Mint);
+        Rect(W*.182f+1,FooterY-3,BarW-2,8,Glass);
+        Rect(W*.182f+1,FooterY-3,(BarW-2)*FMath::Clamp(Left/APilotDrone::FlightSeconds,0.f,1.f),8,Left<5?Amber:Mint);
+        if (Character->Health<=0) Text(TEXT("본체 신호 끊김"),W*.42f,FooterY-14,.95f,Amber);
+        PadText(TEXT("WASD  MOVE     |     SPACE / CTRL  ALT     |     LMB  FIRE     |     [4]  RETURN"),W*.965f,FooterY-14,1.0f,White,false,true);
+        DrawKillFeed();
+        return;
+    }
     const float HitOpacity = Character->HitFeedbackOpacity();
     if (HitOpacity > 0.f)
     {
@@ -168,8 +348,6 @@ void ARifleHUD::DrawHUD()
             }
         }
     }
-    const APlayerState* Player = PlayerOwner->PlayerState;
-    const AGameStateBase* Match = GetWorld()->GetGameState();
     const int32 Kills = Player ? FMath::RoundToInt(Player->GetScore()) : 0;
     int32 Rank = 1;
     if (Player && Match)
@@ -179,19 +357,23 @@ void ARifleHUD::DrawHUD()
     if (MatchState && MatchState->Phase == ETriggerMatchPhase::Results) return;
     const int32 Remaining = MatchState ? MatchState->SecondsLeft() : 0;
     Sprite(TextShade,W*.5f-154,0,308,134);
-    Sprite(DialMarks,W*.5f-120,46,30,18,Amber);
-    Sprite(DialMarks,W*.5f+90,46,30,18,Amber,1,180);
-    Text(MatchState ? FString::Printf(TEXT("%02d:%02d"),Remaining/60,Remaining%60) : TEXT("--:--"), W * .5f, 24, 2.1f, White, true);
+    FVector ViewLocation;
+    FRotator ViewRotation;
+    PlayerOwner->GetPlayerViewPoint(ViewLocation,ViewRotation);
+    DrawCompass(ViewRotation.Yaw,3,26,White);
+    Sprite(DialMarks,W*.5f-120,60,30,18,Amber);
+    Sprite(DialMarks,W*.5f+90,60,30,18,Amber,1,180);
+    Text(MatchState ? FString::Printf(TEXT("%02d:%02d"),Remaining/60,Remaining%60) : TEXT("--:--"), W * .5f, 43, 2.1f, White, true);
     if (MatchState && MatchState->Phase == ETriggerMatchPhase::Countdown)
     {
         Text(FString::Printf(TEXT("STARTING IN %d"),Remaining),W*.5f,H*.5f,1.8f,Amber,true);
         return;
     }
-    Text(FString::Printf(TEXT("%d위  ·  %d킬"),Rank,Kills),W*.5f,84,1.1f,White,true);
+    Text(FString::Printf(TEXT("%d위  ·  %d킬"),Rank,Kills),W*.5f,94,1.1f,White,true);
     if (Character->Health > 0 && Match && Character->ProtectionEndsAt > Match->GetServerWorldTimeSeconds())
     {
         const int32 Seconds = FMath::CeilToInt(Character->ProtectionEndsAt - Match->GetServerWorldTimeSeconds());
-        Text(FString::Printf(TEXT("리스폰 보호  %d초"), Seconds), W*.5f, 112, 1.f, Amber, true);
+        Text(FString::Printf(TEXT("리스폰 보호  %d초"), Seconds), W*.5f, 122, 1.f, Amber, true);
     }
     if (Character->Health>0 && Character->OutOfBoundsDeadline>0 && Match)
     {
@@ -210,8 +392,10 @@ void ARifleHUD::DrawHUD()
 
     const FReconScan& Scan = Character->ReconScan;
     const double ServerNow = Match ? Match->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
-    const double NoticeAge = GetWorld()->GetTimeSeconds() - Character->RadioNoticeStart;
-    if (Character->RadioNoticeStart >= 0. && Character->bRadioReady && Character->Health > 0 && NoticeAge >= 0. && NoticeAge < 3.)
+    const bool DroneNotice = Character->DroneNoticeStart > Character->RadioNoticeStart;
+    const double NoticeStart = DroneNotice ? Character->DroneNoticeStart : Character->RadioNoticeStart;
+    const double NoticeAge = GetWorld()->GetTimeSeconds() - NoticeStart;
+    if (NoticeStart >= 0. && (DroneNotice ? Character->bDroneReady : Character->bRadioReady) && Character->Health > 0 && NoticeAge >= 0. && NoticeAge < 3.)
     {
         const float Opacity = 1.f - FMath::SmoothStep(2.4, 3., NoticeAge);
         const float Center = W * .5f;
@@ -242,20 +426,28 @@ void ARifleHUD::DrawHUD()
         Canvas->Canvas->PushRelativeTransform(FTranslationMatrix(-Pivot) * FScaleMatrix(FVector(Zoom,Zoom,1.)) * FTranslationMatrix(Pivot));
         Rect(Center-22-Wing,Top+15,Wing,2,Signal);
         Rect(Center+22,Top+15,Wing,2,Signal);
-        Sprite(RadioIcon,Center-15,Top,30,30,Signal);
-        Text(TEXT("무전 요청 사용 가능"),Center,Top+29,1.8f,FLinearColor(White.R,White.G,White.B,Opacity),true);
+        if (DroneNotice) Sprite(DroneIcon,Center-22,Top,44,30,Signal);
+        else Sprite(RadioIcon,Center-15,Top,30,30,Signal);
+        Text(DroneNotice ? TEXT("드론 호출 사용 가능") : TEXT("무전 요청 사용 가능"),Center,Top+29,1.8f,FLinearColor(White.R,White.G,White.B,Opacity),true);
         Canvas->Canvas->PopTransform();
     }
     const bool bScanning = Character->Health > 0 && Scan.PulseTime >= 0 && ServerNow < Scan.EndsAt;
-    if (Character->Health > 0 && (Character->bRadioReady || bScanning))
+    const float SlotX = W - 120.f;
+    auto DrawStreak = [&](UTexture2D* IconTexture, UTexture2D* Key, float MidY,
+                          float Width, float Height, float LeftInset, bool Ready)
     {
-        const float Top = H * .57f;
-        const float RadioX = W - 96.f;
-        const FLinearColor Tint = bScanning ? Amber : White;
-        Sprite(RadioKey,RadioX-32,Top+19,36,36);
-        Sprite(RadioIcon,RadioX+1,Top+1,76,76,FLinearColor(0,0,0,.7f));
-        Sprite(RadioIcon,RadioX,Top,76,76,Tint);
-    }
+        const float Left = SlotX + 50.f - LeftInset;
+        const float Top = MidY - Height * .5f;
+        const FLinearColor Tint = Ready ? Amber : FLinearColor(.50f,.50f,.50f,.60f);
+        Sprite(IconTexture,Left+1,Top+2,Width,Height,FLinearColor(0,0,0,.70f));
+        Sprite(IconTexture,Left,Top,Width,Height,Tint);
+        if (Ready)
+            Sprite(Key,SlotX-50,MidY-20,40,40);
+    };
+    const bool Alive = Character->Health > 0;
+    // Align the visible silhouettes despite transparent padding in the source art.
+    DrawStreak(DroneIcon,DroneKey,H*.57f-54.f,104,69,52,Alive && Character->bDroneReady);
+    DrawStreak(RadioIcon,RadioKey,H*.57f+38.f,92,92,43,Alive && Character->bRadioReady);
 
     if (GetWorld()->GetMapName().EndsWith(TEXT("PostApo_Rifle_Test")))
     {
@@ -399,28 +591,7 @@ void ARifleHUD::DrawHUD()
         Sprite(PlayerArrow,ScreenCenter.X-10,ScreenCenter.Y-10,20,20,White);
     }
 
-    auto KillRow = [&](const FString& Killer, const FString& Victim, float Top, FLinearColor KillerColor)
-    {
-        const auto Font=TriggerMenuStyle::MenuFont(FMath::Max(1,FMath::RoundToInt(.85f*18*Scale)));
-        const auto Measure=FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-        const float RowWidth=(Measure->Measure(Killer,Font).X+Measure->Measure(Victim,Font).X)/Scale+92;
-        Sprite(TextShade,W-66-RowWidth,Top-17,RowWidth+54,60);
-        const float VictimWidth = Text(Victim, W - 40, Top, .85f, White, false, true);
-        const float IconLeft = W - 40 - VictimWidth - 16 - 60;
-        Icon(IconLeft, Top + 3, 60);
-        Text(Killer, IconLeft - 16, Top, .85f, KillerColor, false, true);
-    };
-    if (const ARifleKillFeed* Feed = ARifleKillFeed::Find(GetWorld()))
-    {
-        const float Now = Match ? Match->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
-        float Top = 40;
-        for (const FRifleKillEntry& Entry : Feed->Entries)
-        {
-            if (Now - Entry.ServerTime >= ARifleKillFeed::DisplaySeconds) continue;
-            KillRow(Entry.KillerName, Entry.VictimName, Top, Player && Player->GetPlayerId() == Entry.KillerId ? Amber : White);
-            Top += 35;
-        }
-    }
+    DrawKillFeed();
 
     Sprite(TextShade,0,H-169,465,166);
     Rect(62,H-132,4,18,Amber);

@@ -128,6 +128,10 @@ private:
 #if WITH_EDITOR
     bool bReconPractice = false;
     void SpawnReconTargets(APawn* Observer);
+    void UpdatePracticeDrone(APawn* Observer, double Now);
+    TWeakObjectPtr<class APilotDrone> PracticeDrone;
+    TWeakObjectPtr<APawn> PracticeObserver;
+    double NextTargetSpawn = 0.;
 #endif
     float MatchSeconds = 600;
     int32 MatchBots = 0;
@@ -152,6 +156,9 @@ public:
 private:
     bool bTacticalMapOpen = false;
     void ToggleTacticalMap();
+    void ToggleDrone();
+    double NextDroneInput=0.;
+    FRotator DroneLook;
     TSharedPtr<class SWidget> ExitMenu;
     TSharedPtr<class SWidget> ResultsMenu;
     void ShowResults();

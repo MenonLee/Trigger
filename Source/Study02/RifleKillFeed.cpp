@@ -25,7 +25,7 @@ ARifleKillFeed* ARifleKillFeed::Find(UWorld* World)
     return nullptr;
 }
 
-void ARifleKillFeed::RecordKill(UWorld* World, APlayerState* Killer, APlayerState* Victim)
+void ARifleKillFeed::RecordKill(UWorld* World, APlayerState* Killer, APlayerState* Victim, bool bDroneKill)
 {
     if (!ATriggerMatchState::AllowsCombat(World) || !World || World->GetNetMode() == NM_Client || !IsValid(Killer) || !IsValid(Victim) || Killer == Victim) return;
     // Score is the kill count in this free-for-all mode; PlayerState survives respawning.
@@ -39,6 +39,7 @@ void ARifleKillFeed::RecordKill(UWorld* World, APlayerState* Killer, APlayerStat
     FRifleKillEntry Entry;
     Entry.KillerName = Killer->GetPlayerName();
     Entry.VictimName = Victim->GetPlayerName();
+    Entry.bDroneKill = bDroneKill;
     Entry.KillerId = Killer->GetPlayerId();
     const AGameStateBase* State = World->GetGameState();
     Entry.ServerTime = State ? State->GetServerWorldTimeSeconds() : World->GetTimeSeconds();

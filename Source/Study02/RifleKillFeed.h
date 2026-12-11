@@ -12,6 +12,7 @@ struct FRifleKillEntry
     UPROPERTY(BlueprintReadOnly) FString VictimName;
     UPROPERTY(BlueprintReadOnly) int32 KillerId = -1;
     UPROPERTY(BlueprintReadOnly) float ServerTime = 0;
+    UPROPERTY(BlueprintReadOnly) bool bDroneKill = false;
 };
 
 // One replicated feed per world, independent of pawn destruction and respawning.
@@ -23,7 +24,7 @@ public:
     ARifleKillFeed();
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
     static ARifleKillFeed* Find(UWorld* World);
-    static void RecordKill(UWorld* World, class APlayerState* Killer, class APlayerState* Victim);
+    static void RecordKill(UWorld* World, class APlayerState* Killer, class APlayerState* Victim, bool bDroneKill);
     UPROPERTY(Replicated, BlueprintReadOnly) TArray<FRifleKillEntry> Entries;
     static constexpr float DisplaySeconds = 8.f;
 };
