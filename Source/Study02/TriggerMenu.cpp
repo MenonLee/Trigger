@@ -309,6 +309,7 @@ void ATriggerCombatController::UpdateRotation(float DeltaTime)
             if (!ExitMenu && !ResultsMenu) GetInputMouseDelta(DX,DY);
             DroneLook.Yaw=FRotator::NormalizeAxis(DroneLook.Yaw+DX*.24f);
             DroneLook.Pitch=FMath::Clamp(DroneLook.Pitch+DY*.24f,-80.f,65.f);
+            Drone->SetPilotLook(DroneLook);
             if (Now>=NextDroneInput)
             {
                 NextDroneInput=Now+.025;

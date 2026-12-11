@@ -20,13 +20,17 @@ public:
     UPROPERTY(Replicated) double EndsAt = 0.;
     UPROPERTY(Replicated) float LaunchHeight = 0.f;
     class UTextureRenderTarget2D* CaptureLinkFrame();
+    void SetPilotLook(FRotator Look);
+    FRotator GetDisplayRotation() const;
     float LastFlash = -10.f;
 private:
+    void SimulateFlight(float Dt);
+    UPROPERTY() TObjectPtr<class USceneComponent> DisplayRoot;
+    TOptional<FRotator> LocalLook;
     UPROPERTY() TObjectPtr<class USkeletalMeshComponent> Shell;
     UPROPERTY() TObjectPtr<class UNiagaraComponent> MuzzleFlash;
     FTimerHandle FlashTimer;
     UPROPERTY() TObjectPtr<class UNiagaraComponent> ExternalFlash;
-    FTimerHandle ExternalFlashTimer;
     UPROPERTY() TObjectPtr<class UAnimationAsset> Idle;
     UPROPERTY() TArray<TObjectPtr<class USoundWave>> ShotSounds;
     int32 NextShotSound = 0;

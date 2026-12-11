@@ -31,8 +31,10 @@ APilotDrone::APilotDrone()
     SetRootComponent(Collision);
     Collision->InitSphereRadius(66.f);
     Collision->SetCollisionProfileName(TEXT("BlockAllDynamic"));
+    DisplayRoot = CreateDefaultSubobject<USceneComponent>(TEXT("DroneDisplay"));
+    DisplayRoot->SetupAttachment(RootComponent);
     Shell = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("Aeris"));
-    Shell->SetupAttachment(RootComponent);
+    Shell->SetupAttachment(DisplayRoot);
     Shell->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     static ConstructorHelpers::FObjectFinder<USkeletalMesh> Model(TEXT("/Game/AdvancedCompanionDroneSystem/Mesh/Drone/Aeris/SKM_AerisDrone"));
     Shell->SetSkeletalMesh(Model.Object);
@@ -65,7 +67,7 @@ APilotDrone::APilotDrone()
     Rotor->AttenuationOverrides.FalloffDistance = 3500.f;
     Rotor->bStopWhenOwnerDestroyed = true;
     auto* Lens = CreateDefaultSubobject<UCameraComponent>(TEXT("Optics"));
-    Lens->SetupAttachment(RootComponent);
+    Lens->SetupAttachment(DisplayRoot);
     Lens->SetRelativeLocation(FVector(20,0,-8));
     Lens->FieldOfView = 84;
     auto* PilotGun = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("OpticsGun"));
@@ -116,6 +118,8 @@ UTextureRenderTarget2D* APilotDrone::CaptureLinkFrame()
 void APilotDrone::BeginPlay()
 {
     Super::BeginPlay();
+    DisplayRoot->SetAbsolute(true, true, false);
+    DisplayRoot->SetWorldLocationAndRotation(GetActorLocation(), GetActorQuat());
     Shell->PlayAnimation(Idle,true);
     Heading = GetActorRotation();
     if (HasAuthority())
@@ -158,7 +162,28 @@ void APilotDrone::ServerCommand_Implementation(FVector_NetQuantizeNormal Axes, F
 void APilotDrone::Tick(float Dt)
 {
     Super::Tick(Dt);
-    if (!HasAuthority()) return;
+    if (HasAuthority()) SimulateFlight(Dt);
+    if (IsActorBeingDestroyed() || GetNetMode() == NM_DedicatedServer) return;
+
+    // Network corrections move the collision hull immediately. Ease only the visible rig.
+    const float Blend = 1.f - FMath::Exp(-20.f * Dt);
+    const FVector Position = HasAuthority() ? GetActorLocation()
+        : FMath::Lerp(DisplayRoot->GetComponentLocation(), GetActorLocation(), Blend);
+    const FQuat Rotation = LocalLook.IsSet() ? LocalLook->Quaternion()
+        : FQuat::Slerp(DisplayRoot->GetComponentQuat(), GetActorQuat(), Blend);
+    DisplayRoot->SetWorldLocationAndRotation(Position, Rotation);
+}
+void APilotDrone::SetPilotLook(FRotator Look)
+{
+    LocalLook = Look;
+    DisplayRoot->SetWorldRotation(Look);
+}
+FRotator APilotDrone::GetDisplayRotation() const
+{
+    return DisplayRoot->GetComponentRotation();
+}
+void APilotDrone::SimulateFlight(float Dt)
+{
     auto* Pilot = Cast<APlayerController>(GetOwner());
     if (!Pilot || !Pilot->GetPawn() || !ATriggerMatchState::AllowsCombat(GetWorld())) { Destroy(); return; }
     const double Now = GetWorld()->GetTimeSeconds();
@@ -180,10 +205,10 @@ void APilotDrone::ShotFX_Implementation()
         UGameplayStatics::PlaySoundAtLocation(this,ShotSounds[NextShotSound],GetActorLocation(),.55f);
         NextShotSound = (NextShotSound + 1) % ShotSounds.Num();
     }
-    MuzzleFlash->Activate(true);
-    ExternalFlash->Activate(true);
-    GetWorldTimerManager().SetTimer(ExternalFlashTimer,ExternalFlash.Get(),&UNiagaraComponent::DeactivateImmediate,.055f,false);
-    GetWorldTimerManager().SetTimer(FlashTimer,MuzzleFlash.Get(),&UNiagaraComponent::DeactivateImmediate,.055f,false);
+    const auto* Pilot = Cast<APlayerController>(GetOwner());
+    auto* Flash = Pilot && Pilot->IsLocalController() ? MuzzleFlash.Get() : ExternalFlash.Get();
+    Flash->Activate(true);
+    GetWorldTimerManager().SetTimer(FlashTimer,Flash,&UNiagaraComponent::DeactivateImmediate,.055f,false);
 }
 float APilotDrone::TakeDamage(float Amount,const FDamageEvent& Event,AController* InstigatorController,AActor* Causer)
 {

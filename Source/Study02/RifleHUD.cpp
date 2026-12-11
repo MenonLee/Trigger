@@ -242,7 +242,7 @@ void ARifleHUD::DrawCombatHUD()
         const auto* State=GetWorld()->GetGameState();
         const float Left=FMath::Max(0.,Drone->EndsAt-(State?State->GetServerWorldTimeSeconds():GetWorld()->GetTimeSeconds()));
         const float CX=W*.5f,CY=H*.5f;
-        const float Yaw=FRotator::ClampAxis(Drone->GetActorRotation().Yaw);
+        const float Yaw=FRotator::ClampAxis(Drone->GetDisplayRotation().Yaw);
         const float Lum=GetWorld()->GetTimeSeconds()-Drone->LastFlash<.08 ? 1.f : .72f;
         const FLinearColor Sight(Lum,Lum,Lum);
         Sprite(DroneBezel,0,0,W,H);
@@ -277,7 +277,7 @@ void ARifleHUD::DrawCombatHUD()
         Rect(CX-29,CY,19,2,Sight); Rect(CX+10,CY,19,2,Sight);
         Rect(CX,CY-29,2,19,Sight); Rect(CX,CY+10,2,19,Sight);
         Rect(CX-1,CY-1,3,3,Mint);
-        const float Pitch=FRotator::NormalizeAxis(Drone->GetActorRotation().Pitch);
+        const float Pitch=FRotator::NormalizeAxis(Drone->GetDisplayRotation().Pitch);
         for (int32 Mark=-60;Mark<=60;Mark+=15)
         {
             const float Row=CY+(Pitch-Mark)*7.5f;

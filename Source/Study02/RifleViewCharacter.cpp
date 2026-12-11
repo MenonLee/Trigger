@@ -51,6 +51,28 @@ float URifleCharacterMovement::GetMaxSpeed() const
     return FMath::Lerp(MaxSpeed, FMath::Min(MaxSpeed, RearSpeed), FMath::SmoothStep(0.f, .70f, Backward));
 }
 
+void URifleCharacterMovement::CalcVelocity(float DeltaTime, float Friction, bool bFluid, float BrakingDeceleration)
+{
+    if (CharacterOwner && CharacterOwner->IsPlayerControlled() && IsMovingOnGround() && !bFluid)
+    {
+        const FVector Right = CharacterOwner->GetActorRightVector();
+        const double SideInput = FVector::DotProduct(Acceleration, Right);
+        if (FMath::Abs(SideInput) > FMath::Abs(FVector::DotProduct(Acceleration, CharacterOwner->GetActorForwardVector())))
+        {
+            // Walking friction also steers velocity toward input. Limit that turn assist
+            // on a reversal so a short tap actually has to brake the previous strafe.
+            if (SideInput * FVector::DotProduct(Velocity, Right) < 0.)
+                Friction = FMath::Min(Friction, 1.f);
+            constexpr double MaxStrafeAcceleration = 1050.;
+            const FVector Input = Acceleration + Right * (FMath::Clamp(SideInput, -MaxStrafeAcceleration, MaxStrafeAcceleration) - SideInput);
+            TGuardValue<FVector> StrafeInput(Acceleration, Input);
+            Super::CalcVelocity(DeltaTime, Friction, bFluid, BrakingDeceleration);
+            return;
+        }
+    }
+    Super::CalcVelocity(DeltaTime, Friction, bFluid, BrakingDeceleration);
+}
+
 ARifleViewCharacter::ARifleViewCharacter(const FObjectInitializer& ObjectInitializer)
     : Super(ObjectInitializer.SetDefaultSubobjectClass<URifleCharacterMovement>(ACharacter::CharacterMovementComponentName))
 {

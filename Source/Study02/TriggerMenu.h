@@ -36,6 +36,8 @@ public:
     IOnlineSessionPtr Sessions() const;
     TSharedPtr<FOnlineSessionSearch> Results;
     FString Nickname = TEXT("PLAYER_01"), RoomName = TEXT("트리거 연습방"), Status;
+    static constexpr float MinMouseSensitivity = .01f;
+    static constexpr float MaxMouseSensitivity = 3.f;
     float MouseSensitivity = 1.f;
     void SetMouseSensitivity(float Value);
     bool Busy = false, ReturnToBrowser = false;

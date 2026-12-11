@@ -130,7 +130,7 @@ void UTriggerSessions::BindSessions()
 
 void UTriggerSessions::SetMouseSensitivity(float Value)
 {
-    MouseSensitivity = FMath::Clamp(FMath::RoundToFloat(Value * 10.f) / 10.f, .2f, 3.f);
+    MouseSensitivity = FMath::Clamp(FMath::RoundToFloat(Value * 100.f) / 100.f, MinMouseSensitivity, MaxMouseSensitivity);
     GConfig->SetFloat(TEXT("Trigger.Controls"), TEXT("MouseSensitivity"), MouseSensitivity, GGameUserSettingsIni);
 }
 
@@ -140,7 +140,7 @@ void UTriggerSessions::Initialize(FSubsystemCollectionBase& Collection)
     float SavedSensitivity;
     if (GConfig->GetFloat(TEXT("Trigger.Controls"), TEXT("MouseSensitivity"), SavedSensitivity, GGameUserSettingsIni)
         && FMath::IsFinite(SavedSensitivity))
-        MouseSensitivity = FMath::Clamp(SavedSensitivity, .2f, 3.f);
+        MouseSensitivity = FMath::Clamp(SavedSensitivity, MinMouseSensitivity, MaxMouseSensitivity);
     NetworkFailed = GEngine->OnNetworkFailure().AddWeakLambda(this, [this](UWorld* World, UNetDriver*, ENetworkFailure::Type, const FString&)
     {
         if (World == GetWorld()) { Leave(); Status = TEXT("연결이 종료되었습니다. 방장이 나갔거나 연결에 실패했습니다."); }

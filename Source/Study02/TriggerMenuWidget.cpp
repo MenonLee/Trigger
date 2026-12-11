@@ -92,8 +92,8 @@ static TSharedRef<SWidget> SensitivityControl(UTriggerSessions* Settings)
         +SVerticalBox::Slot().AutoHeight()[SNew(SHorizontalBox)
             +SHorizontalBox::Slot().FillWidth(1)[Label(TEXT("마우스 감도"),18)]
             +SHorizontalBox::Slot().AutoWidth()[SNew(STextBlock).Font(TriggerMenuStyle::MenuFont(18,true)).ColorAndOpacity(Amber)
-                .Text_Lambda([Weak]{return FText::FromString(FString::Printf(TEXT("%.1f×"),Weak.IsValid()?Weak->MouseSensitivity:1.f));})]]
-        +SVerticalBox::Slot().AutoHeight().Padding(0,10)[SNew(SSlider).MinValue(.2f).MaxValue(3.f).StepSize(.1f)
+                .Text_Lambda([Weak]{return FText::FromString(FString::Printf(TEXT("%.2f×"),Weak.IsValid()?Weak->MouseSensitivity:1.f));})]]
+        +SVerticalBox::Slot().AutoHeight().Padding(0,10)[SNew(SSlider).MinValue(UTriggerSessions::MinMouseSensitivity).MaxValue(UTriggerSessions::MaxMouseSensitivity).StepSize(.01f)
             .SliderBarColor(Ivory).SliderHandleColor(Amber)
             .Value_Lambda([Weak]{return Weak.IsValid()?Weak->MouseSensitivity:1.f;})
             .OnValueChanged_Lambda([Weak](float V){if(Weak.IsValid()) Weak->SetMouseSensitivity(V);})

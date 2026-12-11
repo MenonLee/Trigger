@@ -31,6 +31,7 @@ class STUDY02_API URifleCharacterMovement : public UCharacterMovementComponent
     GENERATED_BODY()
 public:
     virtual float GetMaxSpeed() const override;
+    virtual void CalcVelocity(float DeltaTime, float Friction, bool bFluid, float BrakingDeceleration) override;
 };
 
 UCLASS()
