@@ -5,7 +5,7 @@
 #include "TriggerMatch.generated.h"
 
 UENUM(BlueprintType)
-enum class ETriggerMatchPhase : uint8 { Countdown, Playing, Results };
+enum class ETriggerMatchPhase : uint8 { Countdown, Playing, Results, WaitingForPlayers };
 
 USTRUCT(BlueprintType)
 struct FTriggerResult
@@ -23,7 +23,7 @@ class STUDY02_API ATriggerMatchState : public AGameStateBase
     GENERATED_BODY()
 public:
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Match") FText ModeDisplayName = NSLOCTEXT("TriggerMatch", "FreeForAll", "개인전");
-    UPROPERTY(Replicated, BlueprintReadOnly) ETriggerMatchPhase Phase = ETriggerMatchPhase::Countdown;
+    UPROPERTY(Replicated, BlueprintReadOnly) ETriggerMatchPhase Phase = ETriggerMatchPhase::WaitingForPlayers;
     UPROPERTY(Replicated, BlueprintReadOnly) double PhaseEndsAt = 0;
     UPROPERTY(Replicated, BlueprintReadOnly) int32 KillLimit = 30;
     UPROPERTY(Replicated, BlueprintReadOnly) TArray<FTriggerResult> Results;

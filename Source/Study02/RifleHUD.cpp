@@ -365,6 +365,11 @@ void ARifleHUD::DrawCombatHUD()
     const auto* MatchState = Cast<ATriggerMatchState>(Match);
     if (MatchState && MatchState->Phase == ETriggerMatchPhase::Results) return;
     const int32 Remaining = MatchState ? MatchState->SecondsLeft() : 0;
+    if (MatchState && MatchState->Phase == ETriggerMatchPhase::WaitingForPlayers)
+    {
+        Text(TEXT("다른 플레이어의 로딩을 기다리는 중"),W*.5f,H*.5f,1.5f,White,true);
+        return;
+    }
     Sprite(TextShade,W*.5f-154,0,308,134);
     FVector ViewLocation;
     FRotator ViewRotation;

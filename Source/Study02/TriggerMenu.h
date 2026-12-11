@@ -151,6 +151,8 @@ public:
     virtual bool InputKey(const FInputKeyEventArgs& Params) override;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     UFUNCTION(Server, Reliable) void ServerNickname(const FString& Name);
+    UFUNCTION(Server, Reliable) void ServerCombatLoaded();
+    bool HasLoadedCombat() const { return bCombatLoaded; }
     UFUNCTION(Client, Reliable) void ClientPlayRadio(class USoundWave* Sound);
     FText RadioSubtitle;
     double RadioSubtitleEndsAt = 0.;
@@ -158,6 +160,7 @@ public:
     bool IsTacticalMapOpen() const { return bTacticalMapOpen; }
 private:
     TWeakObjectPtr<class UAudioComponent> ActiveRadio;
+    bool bCombatLoaded = false;
     bool bTacticalMapOpen = false;
     void ToggleTacticalMap();
     void ToggleDrone();

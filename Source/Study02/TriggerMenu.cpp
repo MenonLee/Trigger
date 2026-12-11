@@ -10,6 +10,8 @@
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Engine/GameInstance.h"
+#include "Engine/NetDriver.h"
+#include "Engine/NetConnection.h"
 #include "Engine/GameViewportClient.h"
 #include "GameFramework/GameUserSettings.h"
 #include "EngineUtils.h"
@@ -376,7 +378,6 @@ void ATriggerCombatMode::BeginPlay()
     Super::BeginPlay();
     CombatArea = ATriggerCombatArea::Find(GetWorld());
     auto* State = GetGameState<ATriggerMatchState>();
-    State->PhaseEndsAt = State->GetServerWorldTimeSeconds() + 3;
     State->KillLimit = FMath::Clamp(UGameplayStatics::GetIntOption(OptionsString,TEXT("KillLimit"),30),1,100);
     MatchSeconds = FMath::Clamp(UGameplayStatics::GetIntOption(OptionsString,TEXT("MatchSeconds"),600),10,3600);
     MatchBots = FMath::Clamp(UGameplayStatics::GetIntOption(OptionsString, TEXT("Bots"), 0),0,5);
@@ -481,6 +482,25 @@ void ATriggerCombatMode::Tick(float Dt)
         for (TActorIterator<ARifleViewCharacter> It(GetWorld()); It; ++It)
             if (It->GetController()) It->UpdateCombatArea(CombatArea->ContainsLocation(It->GetActorLocation()));
     const double Now = State->GetServerWorldTimeSeconds();
+    if (State->Phase == ETriggerMatchPhase::WaitingForPlayers)
+    {
+        // A traveling connection can still own its lobby controller in the old world.
+        if (const auto* Driver = GetNetDriver())
+            for (const auto& Connection : Driver->ClientConnections)
+            {
+                const auto* Player = Cast<ATriggerCombatController>(Connection->PlayerController);
+                if (!Player || Player->GetWorld() != GetWorld() || !Player->HasLoadedCombat()) return;
+            }
+        if (!GetWorld()->GetFirstPlayerController()) return;
+        for (auto It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+        {
+            const auto* Player = Cast<ATriggerCombatController>(It->Get());
+            if (!Player || !Player->HasLoadedCombat() || !Player->GetPawn()) return;
+        }
+        State->Phase = ETriggerMatchPhase::Countdown;
+        State->PhaseEndsAt = Now + 3.;
+        State->ForceNetUpdate();
+    }
     if (State->Phase == ETriggerMatchPhase::Countdown && Now >= State->PhaseEndsAt)
     {
 #if WITH_EDITOR
@@ -575,6 +595,11 @@ void ATriggerCombatMode::CheckMatchEnd()
     State->PhaseEndsAt = State->GetServerWorldTimeSeconds() + 15;
     State->ForceNetUpdate();
 }
+void ATriggerCombatController::ServerCombatLoaded_Implementation()
+{
+    bCombatLoaded = true;
+}
+
 void ATriggerCombatController::Tick(float Dt)
 {
     Super::Tick(Dt);
@@ -583,6 +608,13 @@ void ATriggerCombatController::Tick(float Dt)
     if (IsLocalController())
     {
         const auto* Fighter = Cast<ARifleViewCharacter>(GetPawn());
+        if (!bCombatLoaded && State->Phase == ETriggerMatchPhase::WaitingForPlayers &&
+            Fighter && Fighter->HasActorBegunPlay() && Fighter->IsLocallyControlled() &&
+            GetWorld()->HasBegunPlay() && !GetWorld()->IsVisibilityRequestPending())
+        {
+            bCombatLoaded = true;
+            ServerCombatLoaded();
+        }
         // Replication may deliver the old corpse's camera update after possession of the replacement pawn.
         const auto* ViewedBody = Cast<ARifleViewCharacter>(GetViewTarget());
         if (Fighter && Fighter->Health>0 && !Fighter->PilotDrone && ViewedBody && ViewedBody!=Fighter && ViewedBody->Health<=0)
