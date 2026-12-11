@@ -21,6 +21,8 @@ class STUDY02_API UTriggerSessions : public UGameInstanceSubsystem
 public:
     virtual void Initialize(FSubsystemCollectionBase& Collection) override;
     virtual void Deinitialize() override;
+    void ShowCombatLoading(FIntPoint Players);
+    void HideCombatLoading();
     void SetMenuMusic(bool Enabled);
     void PlayMenuTone(float Pitch = 1.f);
     bool UsesEOS() const;
@@ -44,6 +46,8 @@ private:
     UPROPERTY() TSoftObjectPtr<class USoundWave> MenuTone{FSoftObjectPath(TEXT("/Game/Game/Audio/Confirm.Confirm"))};
     UPROPERTY(Transient) TObjectPtr<class UAudioComponent> Music;
     bool EnsureLogin(TFunction<void()> Resume);
+    TSharedPtr<SWidget> CombatLoading;
+    FIntPoint LoadingPlayers = FIntPoint::ZeroValue;
     IOnlineIdentityPtr LoginIdentity;
     FDelegateHandle LoginHandle;
     void BindSessions();
@@ -87,6 +91,7 @@ public:
     virtual void BeginPlay() override;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     virtual void Tick(float Dt) override;
+    virtual void PreClientTravel(const FString& URL, ETravelType Type, bool Seamless) override;
     UFUNCTION(Server, Reliable) void ServerName(const FString& Name);
     UFUNCTION(Server, Reliable) void ServerReady();
     UFUNCTION(Server, Reliable) void ServerBots(int32 Delta);

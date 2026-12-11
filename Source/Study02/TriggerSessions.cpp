@@ -172,6 +172,7 @@ void UTriggerSessions::PlayMenuTone(float Pitch)
 
 void UTriggerSessions::Deinitialize()
 {
+    HideCombatLoading();
     if (LoginIdentity) LoginIdentity->ClearOnLoginCompleteDelegate_Handle(0, LoginHandle);
     if (IsValid(Music)) Music->Stop();
     if (auto S = BoundSessions)
@@ -277,6 +278,7 @@ void UTriggerSessions::Direct(const FString& Address)
 
 void UTriggerSessions::Leave()
 {
+    HideCombatLoading();
     Busy = false;
     Results.Reset();
     ReturnToBrowser = true;

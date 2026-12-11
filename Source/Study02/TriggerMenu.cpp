@@ -133,6 +133,17 @@ void ATriggerMenuMode::PreLogin(const FString& Options, const FString& Address, 
     if (State && (State->Starting || GetNumPlayers() + State->Bots >= 6)) Error = TEXT("Room full or starting");
 }
 bool ATriggerMenuController::IsRoom() const { return GetNetMode() != NM_Standalone; }
+void ATriggerMenuController::PreClientTravel(const FString& URL, ETravelType Type, bool Seamless)
+{
+    Super::PreClientTravel(URL, Type, Seamless);
+    if (IsLocalController() && URL.Contains(TEXT("/PostApo_Rifle_Test")))
+    {
+        const auto* Lobby = GetWorld()->GetGameState<ATriggerLobbyState>();
+        GetGameInstance()->GetSubsystem<UTriggerSessions>()->ShowCombatLoading(
+            FIntPoint(0, Lobby ? Lobby->PlayerArray.Num() : 0));
+    }
+}
+
 void ATriggerMenuController::BeginPlay()
 {
     Super::BeginPlay();
@@ -140,6 +151,7 @@ void ATriggerMenuController::BeginPlay()
     bAutoManageActiveCameraTarget = false;
     bShowMouseCursor = true;
     auto* Session = GetGameInstance()->GetSubsystem<UTriggerSessions>();
+    Session->HideCombatLoading();
     Session->SetMenuMusic(true);
     Session->Busy = false;
     if (IsRoom()) Session->Status.Empty();
@@ -484,19 +496,25 @@ void ATriggerCombatMode::Tick(float Dt)
     const double Now = State->GetServerWorldTimeSeconds();
     if (State->Phase == ETriggerMatchPhase::WaitingForPlayers)
     {
-        // A traveling connection can still own its lobby controller in the old world.
-        if (const auto* Driver = GetNetDriver())
-            for (const auto& Connection : Driver->ClientConnections)
-            {
-                const auto* Player = Cast<ATriggerCombatController>(Connection->PlayerController);
-                if (!Player || Player->GetWorld() != GetWorld() || !Player->HasLoadedCombat()) return;
-            }
-        if (!GetWorld()->GetFirstPlayerController()) return;
-        for (auto It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+        // Count remote connections even while their controllers still belong to the lobby.
+        FIntPoint Players(0, 0);
+        auto CountPlayer = [&](APlayerController* Controller)
         {
-            const auto* Player = Cast<ATriggerCombatController>(It->Get());
-            if (!Player || !Player->HasLoadedCombat() || !Player->GetPawn()) return;
+            ++Players.Y;
+            const auto* Player = Cast<ATriggerCombatController>(Controller);
+            if (Player && Player->GetWorld() == GetWorld() && Player->GetPawn() && Player->HasLoadedCombat())
+                ++Players.X;
+        };
+        for (auto It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+            if (It->IsValid() && (*It)->IsLocalController()) CountPlayer(It->Get());
+        if (const auto* Driver = GetNetDriver())
+            for (const auto& Connection : Driver->ClientConnections) CountPlayer(Connection->PlayerController);
+        if (State->LoadingPlayers != Players)
+        {
+            State->LoadingPlayers = Players;
+            State->ForceNetUpdate();
         }
+        if (!Players.Y || Players.X != Players.Y) return;
         State->Phase = ETriggerMatchPhase::Countdown;
         State->PhaseEndsAt = Now + 3.;
         State->ForceNetUpdate();
@@ -607,6 +625,11 @@ void ATriggerCombatController::Tick(float Dt)
     if (!State) return;
     if (IsLocalController())
     {
+        auto* Session = GetGameInstance()->GetSubsystem<UTriggerSessions>();
+        if (State->Phase == ETriggerMatchPhase::WaitingForPlayers)
+            Session->ShowCombatLoading(State->LoadingPlayers);
+        else
+            Session->HideCombatLoading();
         const auto* Fighter = Cast<ARifleViewCharacter>(GetPawn());
         if (!bCombatLoaded && State->Phase == ETriggerMatchPhase::WaitingForPlayers &&
             Fighter && Fighter->HasActorBegunPlay() && Fighter->IsLocallyControlled() &&

@@ -5,6 +5,7 @@ void ATriggerMatchState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(ATriggerMatchState, Phase);
+    DOREPLIFETIME(ATriggerMatchState, LoadingPlayers);
     DOREPLIFETIME(ATriggerMatchState, PhaseEndsAt);
     DOREPLIFETIME(ATriggerMatchState, KillLimit);
     DOREPLIFETIME(ATriggerMatchState, Results);

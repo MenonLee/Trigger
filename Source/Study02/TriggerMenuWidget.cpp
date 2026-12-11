@@ -2,6 +2,7 @@
 #include "TriggerMenuStyle.h"
 #include "TriggerMenu.h"
 #include "Engine/GameInstance.h"
+#include "Engine/GameViewportClient.h"
 #include "GameFramework/GameUserSettings.h"
 #include "Engine/Engine.h"
 #include "OnlineSessionSettings.h"
@@ -32,7 +33,7 @@ static const FSlateBrush* Art(const TCHAR* Name)
     {
         auto Set = MakeShared<FSlateStyleSet>("GoldenRadio");
         const FString Root = FPaths::ProjectContentDir() / TEXT("Slate/GoldenRadio");
-        for (const TCHAR* Key : {TEXT("BG_Title"), TEXT("BG_Rooms"), TEXT("BG_Lobby"), TEXT("Title_Wordmark"),
+        for (const TCHAR* Key : {TEXT("BG_Wasteland"), TEXT("BG_Title"), TEXT("BG_Rooms"), TEXT("BG_Lobby"), TEXT("Title_Wordmark"),
              TEXT("Menu_Wordmark"), TEXT("Lobby_Wordmark"), TEXT("Reticle"), TEXT("Post_Apo"), TEXT("Player"),
              TEXT("Bot_Remove"), TEXT("Add"), TEXT("Back"), TEXT("Refresh"), TEXT("Leave"), TEXT("Play"),
              TEXT("Title_Focus"), TEXT("Neutral"), TEXT("Selected_Amber"), TEXT("Selected_Blue"), TEXT("Divider")})
@@ -411,4 +412,74 @@ void STriggerMenu::Refresh()
         while(Index<6)
             AddSlot(TEXT("Neutral"),Button(TEXT("봇 추가"),[Weak]{if(Weak.IsValid())Weak->ServerBots(1);},Host && !S->Starting,16,TEXT("Add")));
     }
+}
+
+class SCombatLoadingOverlay : public SOverlay
+{
+public:
+    SCombatLoadingOverlay()
+    {
+        SetRenderOpacity(0.f);
+        SetCanTick(true);
+    }
+
+    virtual void Tick(const FGeometry&, double, float DeltaSeconds) override
+    {
+        // A blocked travel frame should not consume the entire visible fade.
+        FadeTime = FMath::Min(FadeTime + FMath::Min(DeltaSeconds, .05f), FadeDuration);
+        SetRenderOpacity(FMath::SmoothStep(0.f, FadeDuration, FadeTime));
+        if (FadeTime >= FadeDuration) SetCanTick(false);
+    }
+
+private:
+    static constexpr float FadeDuration = .65f;
+    float FadeTime = 0.f;
+};
+
+void UTriggerSessions::ShowCombatLoading(FIntPoint Players)
+{
+    if (Players.Y > 0) LoadingPlayers = Players;
+    auto* Viewport = GetGameInstance()->GetGameViewportClient();
+    if (CombatLoading || !Viewport) return;
+
+    const FLinearColor Gold = FLinearColor::FromSRGBColor(FColor(239, 177, 81));
+    const FLinearColor Cream = FLinearColor::FromSRGBColor(FColor(240, 230, 207));
+    const FSlateBrush* Solid = FCoreStyle::Get().GetBrush("WhiteBrush");
+    TSharedRef<SHorizontalBox> Signal = SNew(SHorizontalBox);
+    for (int32 Bar = 1; Bar <= 4; ++Bar)
+        Signal->AddSlot().AutoWidth().VAlign(VAlign_Bottom).Padding(0,0,3,0)
+        [SNew(SBox).WidthOverride(5).HeightOverride(6 * Bar)[SNew(SImage).Image(Solid).ColorAndOpacity(Gold)]];
+
+    CombatLoading = SNew(SCombatLoadingOverlay).Visibility(EVisibility::HitTestInvisible)
+        + SOverlay::Slot()
+        [SNew(SScaleBox).Stretch(EStretch::ScaleToFill).Clipping(EWidgetClipping::ClipToBounds)
+            [Picture(TEXT("BG_Wasteland"),1672,941)]]
+        + SOverlay::Slot()
+        [SNew(SScaleBox).Stretch(EStretch::ScaleToFit)
+            [SNew(SBox).WidthOverride(1672).HeightOverride(941)
+                [SNew(SOverlay)
+                    + SOverlay::Slot().VAlign(VAlign_Bottom).HAlign(HAlign_Left).Padding(64,0,0,80)
+                    [SNew(SVerticalBox)
+                        + SVerticalBox::Slot().AutoHeight()[Label(TEXT("개인전"),19,Gold)]
+                        + SVerticalBox::Slot().AutoHeight()[Label(TEXT("황무지"),48,Cream)]]
+                    + SOverlay::Slot().VAlign(VAlign_Bottom).HAlign(HAlign_Right).Padding(0,0,64,76)
+                    [SNew(SHorizontalBox)
+                        + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,14,0)[Signal]
+                        + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Label(TEXT("플레이어 로딩 중"),16,Cream)]
+                        + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(24,0,0,0)
+                        [SNew(STextBlock).Font(TriggerMenuStyle::MenuFont(16,true)).ColorAndOpacity(Cream)
+                            .Text_Lambda([this] { return LoadingPlayers.Y > 0
+                                ? FText::FromString(FString::Printf(TEXT("%d / %d"),LoadingPlayers.X,LoadingPlayers.Y)) : FText::GetEmpty(); })]]
+                    + SOverlay::Slot().VAlign(VAlign_Bottom).Padding(64,0,64,67)
+                    [SNew(SBox).HeightOverride(1.6f)[SNew(SImage).Image(Solid).ColorAndOpacity(Gold.CopyWithNewOpacity(.72f))]]]]];
+    Viewport->AddViewportWidgetContent(CombatLoading.ToSharedRef(), 200);
+}
+
+void UTriggerSessions::HideCombatLoading()
+{
+    if (!CombatLoading) return;
+    if (auto* Viewport = GetGameInstance()->GetGameViewportClient())
+        Viewport->RemoveViewportWidgetContent(CombatLoading.ToSharedRef());
+    CombatLoading.Reset();
+    LoadingPlayers = FIntPoint::ZeroValue;
 }
