@@ -37,7 +37,19 @@
 #include "GameFramework/SpringArmComponent.h"
 #include "UObject/ConstructorHelpers.h"
 
-ARifleViewCharacter::ARifleViewCharacter()
+float URifleCharacterMovement::GetMaxSpeed() const
+{
+    const float MaxSpeed = Super::GetMaxSpeed();
+    if (!CharacterOwner || !IsMovingOnGround()) return MaxSpeed;
+    const FVector Direction = (Acceleration.IsNearlyZero() ? Velocity : Acceleration).GetSafeNormal2D();
+    const float Backward = -FVector::DotProduct(Direction, CharacterOwner->GetActorForwardVector());
+    // Ease into a shorter backpedal without changing the forward or strafe speed.
+    const float RearSpeed = MaxSpeed > 600.f ? 420.f : 340.f;
+    return FMath::Lerp(MaxSpeed, FMath::Min(MaxSpeed, RearSpeed), FMath::SmoothStep(0.f, .70f, Backward));
+}
+
+ARifleViewCharacter::ARifleViewCharacter(const FObjectInitializer& ObjectInitializer)
+    : Super(ObjectInitializer.SetDefaultSubobjectClass<URifleCharacterMovement>(ACharacter::CharacterMovementComponentName))
 {
     PrimaryActorTick.bCanEverTick = true;
     bReplicates = true;
@@ -141,6 +153,9 @@ void ARifleViewCharacter::BeginPlay()
     GetMesh()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
     GetMesh()->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
     GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+    if (GetNetMode() != NM_DedicatedServer)
+        GetMesh()->RegisterOnBoneTransformsFinalizedDelegate(
+            FOnBoneTransformsFinalizedMultiCast::FDelegate::CreateUObject(this, &ARifleViewCharacter::UpdateFootsteps));
     if (FirstPersonHands)
     {
         FirstPersonHands->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
@@ -236,31 +251,39 @@ void ARifleViewCharacter::Tick(float DeltaSeconds)
         else if (bMatchMovementLocked) GetCharacterMovement()->SetMovementMode(MOVE_Walking);
         bMatchMovementLocked = Locked;
     }
-    const float Speed = GetVelocity().Size2D();
-    if (GetNetMode()!=NM_DedicatedServer && Health>0 && GetCharacterMovement()->IsMovingOnGround() && Speed>40.f)
-    {
-        const float Stride = bSprinting ? 245.f : 170.f;
-        StepDistance += Speed * DeltaSeconds;
-        if (StepDistance >= Stride)
-        {
-            StepDistance = FMath::Fmod(StepDistance, Stride);
-            FHitResult Floor;
-            FCollisionQueryParams Query(SCENE_QUERY_STAT(Footstep), true, this);
-            Query.bReturnPhysicalMaterial = true;
-            const FVector Start = GetActorLocation();
-            GetWorld()->LineTraceSingleByChannel(Floor,Start,Start-FVector(0,0,GetCapsuleComponent()->GetScaledCapsuleHalfHeight()+45),ECC_Visibility,Query);
-            const auto Surface = UPhysicalMaterial::DetermineSurfaceType(Floor.PhysMaterial.Get());
-            const int32 First = Surface==SurfaceType1 ? 2 : Surface==SurfaceType2 ? 4 : 0;
-            PlayBodySound(Steps[First+FMath::RandRange(0,1)],bSprinting ? .62f : .42f);
-        }
-    }
-    else StepDistance = 0;
     if (!IsLocallyControlled()) return;
     // The existing ADS timeline continues to control this camera's FOV in either view.
     if (ViewCamera && bThirdPerson)
     {
 
         ThirdPersonBoom->TargetArmLength = FMath::FInterpTo(ThirdPersonBoom->TargetArmLength, bAiming ? 160.f : 270.f, DeltaSeconds, 10.f);
+    }
+}
+
+void ARifleViewCharacter::UpdateFootsteps()
+{
+    if (Health <= 0 || !GetCharacterMovement()->IsMovingOnGround() || GetVelocity().SizeSquared2D() < 40.f * 40.f)
+    {
+        FootLifted[0] = FootLifted[1] = false;
+        return;
+    }
+
+    static const FName Toes[] = {TEXT("ball_l"), TEXT("ball_r")};
+    for (int32 Foot = 0; Foot < UE_ARRAY_COUNT(Toes); ++Foot)
+    {
+        const FVector Toe = GetMesh()->GetSocketLocation(Toes[Foot]);
+        const float Height = GetMesh()->GetComponentTransform().InverseTransformPosition(Toe).Z;
+        if (Height > 7.f) FootLifted[Foot] = true;
+        if (!FootLifted[Foot] || Height > 3.f) continue;
+        FootLifted[Foot] = false;
+
+        FHitResult Floor;
+        FCollisionQueryParams Query(SCENE_QUERY_STAT(Footstep), true, this);
+        Query.bReturnPhysicalMaterial = true;
+        GetWorld()->LineTraceSingleByChannel(Floor, Toe + FVector(0,0,20), Toe - FVector(0,0,45), ECC_Visibility, Query);
+        const auto Surface = UPhysicalMaterial::DetermineSurfaceType(Floor.PhysMaterial.Get());
+        const int32 First = Surface == SurfaceType1 ? 2 : Surface == SurfaceType2 ? 4 : 0;
+        PlayBodySound(Steps[First + FMath::RandRange(0,1)], bSprinting ? .62f : .42f);
     }
 }
 
@@ -441,9 +464,9 @@ void ARifleViewCharacter::PlayBodySound(USoundWave* Sound, float Volume)
 void ARifleViewCharacter::ClientConfirmShot_Implementation(bool Headshot, bool Killed)
 {
     if (Headshot || !Killed)
-        UGameplayStatics::PlaySound2D(this, Headshot ? HeadHitSound.Get() : BodyHitSound.Get(), Headshot ? .84f : 1.f);
+        UGameplayStatics::PlaySound2D(this, Headshot ? HeadHitSound.Get() : BodyHitSound.Get(), Headshot ? 2.0f : 2.25f);
     if (Killed)
-        UGameplayStatics::PlaySound2D(this, KillSound, .68f);
+        UGameplayStatics::PlaySound2D(this, KillSound, 2.15f);
 }
 
 void ARifleViewCharacter::PlayMuzzleFlash()

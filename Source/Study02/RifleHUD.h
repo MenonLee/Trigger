@@ -15,6 +15,7 @@ public:
     UFUNCTION(BlueprintPure) TArray<class APlayerState*> GetScoreboardPlayers() const;
 private:
     void DrawScoreboard();
+    TWeakObjectPtr<class ATriggerCombatArea> MapArea;
     UPROPERTY() TObjectPtr<class UTexture2D> ArenaMap;
     UPROPERTY() TObjectPtr<class UTexture2D> RadioIcon;
     UPROPERTY() TObjectPtr<class UTexture2D> RadioKey;

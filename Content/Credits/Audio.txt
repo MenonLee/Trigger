@@ -1,9 +1,14 @@
 TRIGGER - audio credits
 
+Signal to Noise (No Piano Melody) by Scott Buckley - released under CC BY 4.0.
+https://www.scottbuckley.com.au/library/signal-to-noise/
+https://creativecommons.org/licenses/by/4.0/
+Official alternative mix, converted to game audio and looped throughout the menus.
+
 Catalyst by Scott Buckley - released under CC BY 4.0.
 https://www.scottbuckley.com.au/library/catalyst/
 https://creativecommons.org/licenses/by/4.0/
-Converted to game audio and looped in the menu.
+Previously used menu theme.
 
 Footsteps on different surfaces, compiled/mastered by congusbongus:
 https://opengameart.org/content/footsteps-on-different-surfaces

@@ -70,6 +70,13 @@ static TSharedRef<SWidget> Button(const FString& Text, TFunction<void()> Action,
     return SNew(SButton).ButtonStyle(&TriggerMenuStyle::Button()).HAlign(HAlign_Left).ContentPadding(FMargin(14,10)).IsEnabled(Enabled)
         .OnClicked_Lambda([Action] { Action(); return FReply::Handled(); })[Content];
 }
+static TSharedRef<SWidget> SettingsHeader(TFunction<void()> GoBack)
+{
+    return SNew(SOverlay)
+        +SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)[Label(TEXT("설정"),30)]
+        +SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Center)[Button(TEXT("뒤로"),MoveTemp(GoBack),true,16,TEXT("Back"))];
+}
+
 static TSharedRef<SWidget> Line()
 {
     return SNew(SBox).HeightOverride(1)[SNew(SImage).Image(Art(TEXT("Divider")))];
@@ -80,7 +87,7 @@ static TSharedRef<SWidget> SensitivityControl(UTriggerSessions* Settings)
 {
     const TWeakObjectPtr<UTriggerSessions> Weak(Settings);
     const auto Save = []{ GConfig->Flush(false, GGameUserSettingsIni); };
-    return SNew(SBox).WidthOverride(340)[SNew(SVerticalBox)
+    return SNew(SVerticalBox)
         +SVerticalBox::Slot().AutoHeight()[SNew(SHorizontalBox)
             +SHorizontalBox::Slot().FillWidth(1)[Label(TEXT("마우스 감도"),18)]
             +SHorizontalBox::Slot().AutoWidth()[SNew(STextBlock).Font(TriggerMenuStyle::MenuFont(18,true)).ColorAndOpacity(Amber)
@@ -93,7 +100,29 @@ static TSharedRef<SWidget> SensitivityControl(UTriggerSessions* Settings)
         +SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right)[Button(TEXT("기본값 복원"),[Weak,Save]{
             if(Weak.IsValid()){Weak->SetMouseSensitivity(1.f); Save();}
         },true,14)]
-    ];
+    ;
+}
+
+static TSharedRef<SWidget> GraphicsQualityControl()
+{
+    const TCHAR* Names[] = {TEXT("낮음"), TEXT("보통"), TEXT("높음"), TEXT("매우 높음")};
+    auto* Settings = GEngine->GetGameUserSettings();
+    const auto Choices = SNew(SHorizontalBox);
+    for (int32 Level = 0; Level < UE_ARRAY_COUNT(Names); ++Level)
+    {
+        Choices->AddSlot().FillWidth(1).Padding(Level ? 6.f : 0.f,0,0,0)
+            [SNew(SButton).ButtonStyle(&TriggerMenuStyle::Button(true)).HAlign(HAlign_Center).ContentPadding(FMargin(6,9))
+            .OnClicked_Lambda([Settings,Level]{
+                Settings->SetOverallScalabilityLevel(Level);
+                Settings->ApplyNonResolutionSettings();
+                Settings->SaveSettings();
+                return FReply::Handled();
+            })[SNew(STextBlock).Font(TriggerMenuStyle::MenuFont(16,true)).Text(FText::FromString(Names[Level]))
+                .ColorAndOpacity_Lambda([Settings,Level]{return FSlateColor(Settings->GetOverallScalabilityLevel()==Level ? Amber : Ivory);})]];
+    }
+    return SNew(SVerticalBox)
+        +SVerticalBox::Slot().AutoHeight().Padding(0,0,0,10)[Label(TEXT("그래픽 품질"),18)]
+        +SVerticalBox::Slot().AutoHeight()[Choices];
 }
 
 void STriggerCombatMenu::Construct(const FArguments&, ATriggerCombatController* Owner)
@@ -114,18 +143,23 @@ void STriggerCombatMenu::ShowPage(bool Settings)
             .BorderBackgroundColor(FLinearColor(.008f,.009f,.01f,.48f))]
         +SOverlay::Slot()[SNew(SScaleBox).Stretch(EStretch::ScaleToFit)
             [SNew(SBox).WidthOverride(1280).HeightOverride(720)
-            [SNew(SBox).HAlign(HAlign_Left).VAlign(VAlign_Center).Padding(64,0)
+            [SNew(SBox).HAlign(Settings ? HAlign_Center : HAlign_Left).VAlign(VAlign_Center).Padding(64,0)
             [SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
                 .BorderBackgroundColor(FLinearColor(.023f,.021f,.017f,.96f)).Padding(FMargin(34,26))
-            [SNew(SBox).WidthOverride(340)[SAssignNew(Panel,SVerticalBox)]]]]]]
+            [SNew(SBox).WidthOverride(Settings ? 480 : 340)[SAssignNew(Panel,SVerticalBox)]]]]]]
     ];
-    Panel->AddSlot().AutoHeight().HAlign(HAlign_Left)[Picture(TEXT("Menu_Wordmark"),138,23)];
-    Panel->AddSlot().AutoHeight().Padding(0,18,0,12)[Label(Settings?TEXT("조작 설정"):TEXT("전투 메뉴"),30)];
+    if (Settings)
+        Panel->AddSlot().AutoHeight().Padding(0,0,0,12)[SettingsHeader([this]{ShowPage(false);})];
+    else
+    {
+        Panel->AddSlot().AutoHeight().HAlign(HAlign_Left)[Picture(TEXT("Menu_Wordmark"),138,23)];
+        Panel->AddSlot().AutoHeight().Padding(0,18,0,12)[Label(TEXT("전투 메뉴"),30)];
+    }
     Panel->AddSlot().AutoHeight().Padding(0,0,0,16)[Line()];
     if (Settings)
     {
         Panel->AddSlot().AutoHeight().Padding(0,6,0,18)[SensitivityControl(Session)];
-        Panel->AddSlot().AutoHeight()[Button(TEXT("뒤로"),[this]{ShowPage(false);},true,18,TEXT("Back"))];
+        Panel->AddSlot().AutoHeight().Padding(0,0,0,18)[GraphicsQualityControl()];
     }
     else
     {
@@ -177,6 +211,24 @@ void STriggerMenu::Build()
     ChildSlot[Layers];
     Layers->AddSlot()[SNew(SScaleBox).Stretch(EStretch::ScaleToFill)
         [Picture(Background,1440,810)]];
+    if (Page==5)
+    {
+        TSharedPtr<SVerticalBox> Panel;
+        Layers->AddSlot()[SNew(SScaleBox).Stretch(EStretch::ScaleToFit)
+            [SNew(SBox).WidthOverride(1440).HeightOverride(810).HAlign(HAlign_Center).VAlign(VAlign_Center)
+            [SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+                .BorderBackgroundColor(FLinearColor(.018f,.018f,.016f,.95f)).Padding(FMargin(36,26))
+                [SNew(SBox).WidthOverride(540)[SAssignNew(Panel,SVerticalBox)]]]]];
+        Panel->AddSlot().AutoHeight()[SettingsHeader([Weak=PC]{if(Weak.IsValid()) Weak->ShowPage(0);})];
+        Panel->AddSlot().AutoHeight().Padding(0,16)[Line()];
+        Panel->AddSlot().AutoHeight()[SensitivityControl(Session)];
+        Panel->AddSlot().AutoHeight().Padding(0,16,0,22)[GraphicsQualityControl()];
+        Panel->AddSlot().AutoHeight()[Line()];
+        Panel->AddSlot().AutoHeight().Padding(0,12)[Label(TEXT("메뉴 최대 60 FPS"),14)];
+        Panel->AddSlot().AutoHeight()[Label(TEXT("Signal to Noise (No Piano Melody) · Scott Buckley"),13)];
+        Panel->AddSlot().AutoHeight()[Label(TEXT("CC BY 4.0 · www.scottbuckley.com.au"),12)];
+        return;
+    }
     TSharedRef<SOverlay> Brand = SNew(SOverlay);
     if (Lobby) Brand->AddSlot().HAlign(HAlign_Center)[Picture(TEXT("Reticle"),78,78)];
     Brand->AddSlot().VAlign(VAlign_Center)[Title ? Picture(TEXT("Post_Apo"),132,24) :
@@ -206,7 +258,7 @@ void STriggerMenu::Build()
                 .OnClicked_Lambda([Action]{Action();return FReply::Handled();})[Label(Caption,20)]];
         };
         AddChoice(TEXT("멀티플레이"),[Weak]{if(Weak.IsValid())Weak->MenuAction(TEXT("browse"));});
-        AddChoice(TEXT("설정"),[Navigate]{Navigate(5);});
+        AddChoice(TEXT("설정"),[Weak]{if(Weak.IsValid()) Weak->MenuAction(TEXT("settings"));});
         AddChoice(TEXT("게임 종료"),[Weak]{if(Weak.IsValid())UKismetSystemLibrary::QuitGame(Weak.Get(),Weak.Get(),EQuitPreference::Quit,false);});
         return;
     }
@@ -276,17 +328,6 @@ void STriggerMenu::Build()
         Form->AddSlot().AutoHeight().Padding(0,28)[Label(Page==3?TEXT("POST APO   /   개인전   /   최대 6명"):TEXT("같은 LAN 또는 가상 LAN에서 방장의 주소로 연결합니다."),16)];
         Form->AddSlot().AutoHeight().HAlign(HAlign_Right)[SNew(SButton).ButtonStyle(&TriggerMenuStyle::Button(true)).ContentPadding(FMargin(28,12)).IsEnabled_Lambda([Weak]{return Weak.IsValid() && !Weak->GetGameInstance()->GetSubsystem<UTriggerSessions>()->Busy;})
             .OnClicked_Lambda([this,Weak,Page]{if(Weak.IsValid()&&Entry){auto* S=Weak->GetGameInstance()->GetSubsystem<UTriggerSessions>();if(Page==3)S->Host(Entry->GetText().ToString());else S->Direct(Entry->GetText().ToString());}return FReply::Handled();})[Label(Page==3?TEXT("방 생성  →"):TEXT("연결  →"),18,Amber)]];
-    }
-    else if (Page==5)
-    {
-        Body->AddSlot().AutoHeight().Padding(0,10)[Label(TEXT("설정"),32)];
-        Body->AddSlot().AutoHeight().HAlign(HAlign_Left)[SensitivityControl(Session)];
-        Body->AddSlot().AutoHeight().Padding(0,12)[Label(TEXT("그래픽 품질 · 즉시 적용"),18)];
-        for(int32 Level=0;Level<4;++Level)
-            Body->AddSlot().AutoHeight().Padding(0,5)[Button(TArray<FString>{TEXT("낮음"),TEXT("보통"),TEXT("높음"),TEXT("매우 높음")}[Level],
-                [Level]{auto* Settings=GEngine->GetGameUserSettings();Settings->SetOverallScalabilityLevel(Level);Settings->ApplyNonResolutionSettings();Settings->SaveSettings();})];
-        Body->AddSlot().AutoHeight().Padding(0,8)[Label(TEXT("Music: Catalyst · Scott Buckley · CC BY 4.0 · www.scottbuckley.com.au"),14)];
-        Body->AddSlot().AutoHeight().Padding(0,20)[Label(TEXT("메뉴에서는 최대 60 FPS로 제한됩니다."),16)];
     }
     Refresh();
 }

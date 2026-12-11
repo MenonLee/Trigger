@@ -40,7 +40,7 @@ public:
     static bool ValidAddress(const FString& Address);
     static FString CleanName(const FString& Value, const FString& Fallback);
 private:
-    UPROPERTY() TSoftObjectPtr<class USoundWave> MenuTheme{FSoftObjectPath(TEXT("/Game/Game/Audio/Catalyst.Catalyst"))};
+    UPROPERTY() TSoftObjectPtr<class USoundWave> MenuTheme{FSoftObjectPath(TEXT("/Game/Game/Audio/SignalToNoiseNoPiano.SignalToNoiseNoPiano"))};
     UPROPERTY() TSoftObjectPtr<class USoundWave> MenuTone{FSoftObjectPath(TEXT("/Game/Game/Audio/Confirm.Confirm"))};
     UPROPERTY(Transient) TObjectPtr<class UAudioComponent> Music;
     bool EnsureLogin(TFunction<void()> Resume);
@@ -148,7 +148,10 @@ public:
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     UFUNCTION(Server, Reliable) void ServerNickname(const FString& Name);
     void ToggleMenu();
+    bool IsTacticalMapOpen() const { return bTacticalMapOpen; }
 private:
+    bool bTacticalMapOpen = false;
+    void ToggleTacticalMap();
     TSharedPtr<class SWidget> ExitMenu;
     TSharedPtr<class SWidget> ResultsMenu;
     void ShowResults();

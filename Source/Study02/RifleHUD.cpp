@@ -2,6 +2,8 @@
 #include "RifleViewCharacter.h"
 #include "RifleKillFeed.h"
 #include "TriggerMatch.h"
+#include "TriggerCombatArea.h"
+#include "Components/SplineComponent.h"
 #include "TriggerMenu.h"
 #include "TriggerMenuStyle.h"
 #include "GameFramework/GameStateBase.h"
@@ -257,18 +259,34 @@ void ARifleHUD::DrawHUD()
 
     if (GetWorld()->GetMapName().EndsWith(TEXT("PostApo_Rifle_Test")))
     {
-        constexpr float Side=202, Left=48, Top=36;
+        const auto* Controller = Cast<ATriggerCombatController>(PlayerOwner);
+        const bool Expanded = Controller && Controller->IsTacticalMapOpen();
+        const float Side=Expanded ? 808.f : 202.f;
+        const float Left=Expanded ? (W-Side)*.5f : 48.f, Top=Expanded ? (H-Side)*.5f : 36.f;
         constexpr double MapWidthCm=28000, ViewWidthCm=7000;
-        constexpr double UVSpan=ViewWidthCm/MapWidthCm;
+        double UVSpan=Expanded ? 1. : ViewWidthCm/MapWidthCm;
         const FVector Location=Character->GetActorLocation();
         auto MapUV = [=](const FVector& Position)
         {
             return FVector2D((Position.Y+11500.)/MapWidthCm,(14000.-Position.X)/MapWidthCm);
         };
-        const FVector2D MapCenter = MapUV(Location);
+        FVector2D MapCenter = Expanded ? FVector2D(.5,.5) : MapUV(Location);
+        if (!MapArea.IsValid()) MapArea = ATriggerCombatArea::Find(GetWorld());
+        if (Expanded && MapArea.IsValid())
+        {
+            const auto* Boundary = MapArea->Boundary.Get();
+            FBox2D Bounds(ForceInit);
+            for (int32 I=0; I<Boundary->GetNumberOfSplinePoints(); ++I)
+                Bounds += MapUV(Boundary->GetLocationAtSplinePoint(I,ESplineCoordinateSpace::World));
+            if (Bounds.bIsValid && Bounds.GetSize().GetMax() > KINDA_SMALL_NUMBER)
+            {
+                MapCenter = Bounds.GetCenter();
+                UVSpan = Bounds.GetSize().GetMax() / .92;
+            }
+        }
         const FVector2D ScreenCenter(Left+Side*.5,Top+Side*.5);
         const double Yaw=PlayerOwner->GetControlRotation().Yaw;
-        const FVector2D Right=FVector2D(1,0).GetRotated(Yaw);
+        const FVector2D Right=FVector2D(1,0).GetRotated(Expanded ? 0. : Yaw);
         const FVector2D Down(-Right.Y,Right.X);
         const FVector2D HalfRight=Right*(UVSpan*.5), HalfDown=Down*(UVSpan*.5);
         FMapPolygon UVs={MapCenter-HalfRight-HalfDown,MapCenter+HalfRight-HalfDown,
@@ -283,6 +301,13 @@ void ARifleHUD::DrawHUD()
             const FVector2D Delta=UV-MapCenter;
             return (ScreenCenter+FVector2D(Delta.Dot(Right),Delta.Dot(Down))*(Side/UVSpan))*Scale;
         };
+        if (Expanded)
+        {
+            Rect(0,0,W,H,FLinearColor(.012f,.014f,.013f,.94f));
+            Text(TEXT("전술 지도"),Left,Top-66,2.f,White);
+            Text(TEXT("M  닫기"),Left+Side,Top-51,1.15f,White,false,true);
+            Rect(Left,Top-6,Side,2,Amber);
+        }
         Rect(Left,Top,Side,Side,FLinearColor(0,0,0,.35f));
         if (ArenaMap && ArenaMap->GetResource())
             for (int32 Index=1; Index+1<UVs.Num(); ++Index)
@@ -292,6 +317,26 @@ void ARifleHUD::DrawHUD()
                 Triangle.BlendMode=SE_BLEND_Translucent;
                 Canvas->DrawItem(Triangle);
             }
+        if (MapArea.IsValid())
+        {
+            const auto* Boundary = MapArea->Boundary.Get();
+            const int32 Count = Boundary->GetNumberOfSplinePoints();
+            const FVector2D Min(Left*Scale, Top*Scale), Max((Left+Side)*Scale, (Top+Side)*Scale);
+            for (int32 I=0; I<Count; ++I)
+            {
+                FVector2D A = ToScreen(MapUV(Boundary->GetLocationAtSplinePoint(I,ESplineCoordinateSpace::World)));
+                FVector2D B = ToScreen(MapUV(Boundary->GetLocationAtSplinePoint((I+1)%Count,ESplineCoordinateSpace::World)));
+                bool Visible = true;
+                for (int32 Axis=0; Axis<2; ++Axis)
+                {
+                    if (A[Axis]>B[Axis]) Swap(A,B);
+                    if (B[Axis]<Min[Axis] || A[Axis]>Max[Axis]) { Visible=false; break; }
+                    if (A[Axis]<Min[Axis]) A=FMath::Lerp(A,B,(Min[Axis]-A[Axis])/(B[Axis]-A[Axis]));
+                    if (B[Axis]>Max[Axis]) B=FMath::Lerp(A,B,(Max[Axis]-A[Axis])/(B[Axis]-A[Axis]));
+                }
+                if (Visible) DrawLine(A.X,A.Y,B.X,B.Y,Amber,2.f*Scale);
+            }
+        }
         if (Match)
         {
             const double Now = Match->GetServerWorldTimeSeconds();
@@ -335,6 +380,21 @@ void ARifleHUD::DrawHUD()
                 Dot.BlendMode = SE_BLEND_Translucent;
                 Canvas->DrawItem(Dot);
             }
+        }
+        if (Expanded)
+        {
+            const FVector2D Point = ToScreen(MapUV(Location))/Scale;
+            const float MarkerX = FMath::Clamp(float(Point.X),Left+14,Left+Side-14);
+            const float MarkerY = FMath::Clamp(float(Point.Y),Top+14,Top+Side-14);
+            Sprite(PlayerArrow,MarkerX-14,MarkerY-14,28,28,White,1.f,Yaw);
+            Sprite(PlayerArrow,Left,Top+Side+19,20,20,White);
+            Text(TEXT("내 위치"),Left+30,Top+Side+13,1.05f,White);
+            Rect(Left+148,Top+Side+28,30,3,Amber);
+            Text(TEXT("전투 경계"),Left+188,Top+Side+13,1.05f,White);
+            if (Character->Health>0 && Character->OutOfBoundsDeadline>0)
+                Text(FString::Printf(TEXT("전투 구역으로 복귀하세요  %d"),FMath::Clamp(FMath::CeilToInt(Character->OutOfBoundsDeadline-ServerNow),0,4)),
+                    Left+Side,Top+Side+13,1.05f,Amber,false,true);
+            return;
         }
         Sprite(PlayerArrow,ScreenCenter.X-10,ScreenCenter.Y-10,20,20,White);
     }

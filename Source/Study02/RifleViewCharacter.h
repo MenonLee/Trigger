@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "RifleViewCharacter.generated.h"
 
 class UCameraComponent;
@@ -25,11 +26,19 @@ struct FReconScan
 };
 
 UCLASS()
+class STUDY02_API URifleCharacterMovement : public UCharacterMovementComponent
+{
+    GENERATED_BODY()
+public:
+    virtual float GetMaxSpeed() const override;
+};
+
+UCLASS()
 class STUDY02_API ARifleViewCharacter : public ACharacter
 {
     GENERATED_BODY()
 public:
-    ARifleViewCharacter();
+    ARifleViewCharacter(const FObjectInitializer& ObjectInitializer);
     virtual void BeginPlay() override;
     virtual void PawnClientRestart() override;
     virtual void Tick(float DeltaSeconds) override;
@@ -109,7 +118,8 @@ private:
     UPROPERTY() TObjectPtr<class USoundWave> ReloadSound;
     UPROPERTY() TArray<TObjectPtr<class USoundWave>> Impacts;
     UPROPERTY() TArray<TObjectPtr<class USoundWave>> Steps;
-    float StepDistance = 0;
+    bool FootLifted[2] = {};
+    void UpdateFootsteps();
     void PlayBodySound(class USoundWave* Sound, float Volume);
     double NextShotTime = 0;
     bool bDeathPresented = false;

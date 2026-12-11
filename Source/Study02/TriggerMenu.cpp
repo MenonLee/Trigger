@@ -207,6 +207,7 @@ void ATriggerMenuController::MenuAction(const FString& Action)
 {
     auto* S = GetGameInstance()->GetSubsystem<UTriggerSessions>();
     if (Action == TEXT("browse")) { ShowPage(1); S->Search(); }
+    else if (Action == TEXT("settings")) ShowPage(5);
     else if (Action == TEXT("host")) S->Host(S->RoomName);
     else if (Action == TEXT("ready")) ServerReady();
     else if (Action == TEXT("bot")) ServerBots(1);
@@ -288,10 +289,19 @@ void ATriggerCombatController::SetupInputComponent()
 {
     Super::SetupInputComponent();
     InputComponent->BindKey(EKeys::Escape,IE_Pressed,this,&ATriggerCombatController::ToggleMenu);
+    InputComponent->BindKey(EKeys::M,IE_Pressed,this,&ATriggerCombatController::ToggleTacticalMap);
+}
+void ATriggerCombatController::ToggleTacticalMap()
+{
+    const auto* Match = GetWorld()->GetGameState<ATriggerMatchState>();
+    if (!ExitMenu && !ResultsMenu && Match && Match->Phase == ETriggerMatchPhase::Playing
+        && GetWorld()->GetMapName().EndsWith(TEXT("PostApo_Rifle_Test")))
+        bTacticalMapOpen = !bTacticalMapOpen;
 }
 void ATriggerCombatController::ToggleMenu()
 {
     if (ResultsMenu) return;
+    if (bTacticalMapOpen) { bTacticalMapOpen=false; return; }
     if (ExitMenu)
     {
         GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(ExitMenu.ToSharedRef());

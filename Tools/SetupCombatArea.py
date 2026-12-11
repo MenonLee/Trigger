@@ -2,11 +2,15 @@ import unreal, json, math, shutil
 from pathlib import Path
 ROOT=Path('D:/UnrealWorkspace/Study02')
 MAP='/Game/Game/Maps/PostApo_Rifle_Test'
-POLYGON=[(-12000,-7500),(-4000,-9500),(6000,-8500),(11000,-2500),(11500,8000),(7000,14000),(500,15000),(-7500,10500),(-12000,3500)]
+POLYGON=[(-9500,-5700),(-5700,-8200),(3800,-7800),(8300,-4600),(9300,1000),(7200,5100),(-3000,5200),(-8500,3200)]
 level=unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
 assert level.load_level(MAP)
 world=unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
 actors=unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+water=next(a for a in actors.get_all_level_actors() if a.get_actor_label()=='Water')
+water_center,water_extent=water.get_actor_bounds(False)
+# Keep the entire convex arena inland, including a buffer before the water mesh.
+assert max(y for x,y in POLYGON)+1500 < water_center.y-water_extent.y
 backup=ROOT/'Saved/PostApo_Rifle_Test.before-arena.umap'
 if not backup.exists(): shutil.copy2(ROOT/'Content/Game/Maps/PostApo_Rifle_Test.umap',backup)
 for a in actors.get_all_level_actors():
@@ -52,14 +56,20 @@ def edge_distance(p):
         best=min(best,math.hypot(p.x-a[0]-t*dx,p.y-a[1]-t*dy))
     return best
 candidates=[p for p in candidates if edge_distance(p)>1200]
-chosen=[min(candidates,key=lambda p:(p.x-8500)**2+(p.y-4500)**2)]
+hub=min(candidates,key=lambda p:(p.x-1500)**2+p.y**2)
+def connected(p):
+    floor=unreal.Vector(0,0,hh)
+    path=unreal.NavigationSystemV1.find_path_to_location_synchronously(world,hub-floor,p-floor)
+    return path and path.is_valid() and not path.is_partial() and all(area.contains_location(v) for v in path.path_points)
+chosen=[hub]
 while len(chosen)<12:
     p=max(candidates,key=lambda p:min((p-q).length_squared() for q in chosen))
     assert min((p-q).length() for q in chosen)>1500
-    chosen.append(p)
+    candidates.remove(p)
+    if connected(p): chosen.append(p)
 rows=[]
 for i,p in enumerate(chosen,1):
-    start=actors.spawn_actor_from_class(unreal.PlayerStart,p,unreal.Rotator(yaw=math.degrees(math.atan2(2000-p.y,-p.x))))
+    start=actors.spawn_actor_from_class(unreal.PlayerStart,p,unreal.Rotator(yaw=math.degrees(math.atan2(-1500-p.y,-p.x))))
     start.set_actor_label(f'Arena_Spawn_{i:02}')
     start.set_folder_path('Gameplay/Spawns')
     start.set_editor_property('tags',['ArenaSpawn'])
