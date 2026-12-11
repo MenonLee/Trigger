@@ -92,9 +92,9 @@ struct FRifleBodyProxy : FAnimInstanceProxy
         const bool bFalling = Character->GetCharacterMovement()->IsFalling();
         const float ForwardFraction = Speed > 1.f ? float(LocalVelocity.X) / Speed : 0.f;
         const float SprintTarget = Character->bSprinting && !Character->bAiming && !bCrouched && !bFalling
-            ? FMath::SmoothStep(.25f, .66f, ForwardFraction) * FMath::SmoothStep(200.f, 800.f, Speed) : 0.f;
+            ? FMath::SmoothStep(.25f, .66f, ForwardFraction) * FMath::SmoothStep(200.f, 650.f, Speed) : 0.f;
         SprintWeight = FMath::Lerp(SprintWeight, SprintTarget, 1.f - FMath::Exp(-8.f * Dt));
-        SprintTime = SprintWeight > KINDA_SMALL_NUMBER ? SprintTime + Dt : 0.f;
+        SprintTime = SprintWeight > KINDA_SMALL_NUMBER ? SprintTime + Dt * Speed / 960.f : 0.f;
         JogWeight = FMath::SmoothStep(300.f, 480.f, Speed) * (1.f - AimWeight);
         // Twelve strides wrap all clips (one, two, three or four strides) without changing their phase.
         GroundCycles = FMath::Fmod(GroundCycles + Dt * Speed / FMath::Lerp(WalkStride, JogStride, JogWeight), 12.f);
@@ -327,6 +327,15 @@ struct FRifleBodyProxy : FAnimInstanceProxy
                 Blend(Legs, Jog, JogWeight);
             }
             if (Speed < 80.f) Blend(Legs, Output, 1.f - Speed / 80.f);
+            // Imported strafes carry lateral travel on the pelvis as well as the root.
+            // Keep the weight shift local to the capsule when reversing through idle.
+            const auto Pelvis = LowerSpine != INDEX_NONE ? Output.Pose.GetParentBoneIndex(LowerSpine) : FCompactPoseBoneIndex(INDEX_NONE);
+            if (Pelvis != INDEX_NONE)
+            {
+                const FVector IdleHip = Output.Pose[Pelvis].GetTranslation();
+                const FVector Shift = Legs.Pose[Pelvis].GetTranslation() - IdleHip;
+                Legs.Pose[Pelvis].SetTranslation(IdleHip + Shift.GetClampedToMaxSize(4.0));
+            }
             CopyLegs(Output, Legs);
         }
         if (CrouchProgress > 0.f)

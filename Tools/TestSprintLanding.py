@@ -28,7 +28,7 @@ def tick(dt):
    key('W',True);key('LeftShift',True)
   elif phase==1:
    if elapsed<1:return
-   assert move.max_walk_speed==960
+   assert move.max_walk_speed==720
    key('SpaceBar',True);data['air']=False;data['land']=None
   elif phase in [2,4]:
    if elapsed>.12:key('SpaceBar',False)
@@ -40,7 +40,7 @@ def tick(dt):
     if data['land'] is None:data['land']=now
     if now-data['land']>.15:
      delay=now-data['land'];data['rows'].append({'sprint_held':phase==2,'sample_time_after_landing':delay,'speed':speed,'max_speed':move.max_walk_speed})
-     assert move.max_walk_speed==(960 if phase==2 else 600)
+     assert move.max_walk_speed==(720 if phase==2 else 500)
      assert abs(speed-move.max_walk_speed)<1
      if phase==4:finish();return
      data['phase']=3;data['t']=now;return

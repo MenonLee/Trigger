@@ -82,7 +82,7 @@ def tick(dt):
    s['leg'].append(str(body.get_socket_transform('foot_l',unreal.RelativeTransformSpace.RTS_COMPONENT)))
    if elapsed<4:return
    check_grip('Sprint')
-   check(move.max_walk_speed==960 and abs(p.get_velocity().length()-960)<1,'Third-person sprint capped at 960')
+   check(move.max_walk_speed==720 and abs(p.get_velocity().length()-720)<1,'Third-person sprint capped at 720')
    check(len(set(s['leg']))>2,'Full-body legs animate while moving')
    key('SpaceBar',True)
   elif phase==5:

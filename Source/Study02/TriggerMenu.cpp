@@ -281,6 +281,8 @@ bool ATriggerCombatController::InputKey(const FInputKeyEventArgs& Params)
 {
     if (Params.Key == EKeys::MouseX || Params.Key == EKeys::MouseY)
     {
+        // DroneLook has its own turn rate. Feed it the same input as infantry sensitivity 1.0.
+        if (Cast<APilotDrone>(GetViewTarget())) return Super::InputKey(Params);
         if (auto* Settings = GetGameInstance()->GetSubsystem<UTriggerSessions>())
         {
             FInputKeyEventArgs Scaled = Params;

@@ -40,6 +40,12 @@
 #include "GameFramework/SpringArmComponent.h"
 #include "UObject/ConstructorHelpers.h"
 
+namespace
+{
+    constexpr float RifleWalkSpeed = 500.f;
+    constexpr float RifleSprintSpeed = 720.f;
+}
+
 float URifleCharacterMovement::GetMaxSpeed() const
 {
     const float MaxSpeed = Super::GetMaxSpeed();
@@ -47,7 +53,7 @@ float URifleCharacterMovement::GetMaxSpeed() const
     const FVector Direction = (Acceleration.IsNearlyZero() ? Velocity : Acceleration).GetSafeNormal2D();
     const float Backward = -FVector::DotProduct(Direction, CharacterOwner->GetActorForwardVector());
     // Ease into a shorter backpedal without changing the forward or strafe speed.
-    const float RearSpeed = MaxSpeed > 600.f ? 420.f : 340.f;
+    const float RearSpeed = MaxSpeed > RifleWalkSpeed ? 330.f : 280.f;
     return FMath::Lerp(MaxSpeed, FMath::Min(MaxSpeed, RearSpeed), FMath::SmoothStep(0.f, .70f, Backward));
 }
 
@@ -167,7 +173,8 @@ void ARifleViewCharacter::BeginPlay()
     Super::BeginPlay();
     GetCharacterMovement()->GetNavAgentPropertiesRef().bCanCrouch = true;
     GetCharacterMovement()->SetCrouchedHalfHeight(54.f);
-    GetCharacterMovement()->MaxWalkSpeedCrouched = 200.f;
+    GetCharacterMovement()->MaxWalkSpeed = RifleWalkSpeed;
+    GetCharacterMovement()->MaxWalkSpeedCrouched = 165.f;
     if (HasAuthority()) Health = MaxHealth;
     GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
     // The screen HUD replaces the pack's floating ammo counter.
@@ -314,6 +321,15 @@ void ARifleViewCharacter::Tick(float DeltaSeconds)
         }
     }
     if (!IsLocallyControlled()) return;
+    if (Health <= 0 || IsHoldingDronePad()) PendingRecoil = FVector2D::ZeroVector;
+    if (!PendingRecoil.IsZero())
+    {
+        const FVector2D Step = PendingRecoil * (1.0 - FMath::Exp(-26.0 * DeltaSeconds));
+        AddControllerPitchInput(Step.X);
+        AddControllerYawInput(Step.Y);
+        PendingRecoil -= Step;
+        if (PendingRecoil.IsNearlyZero()) PendingRecoil = FVector2D::ZeroVector;
+    }
     // The existing ADS timeline continues to control this camera's FOV in either view.
     if (ViewCamera && bThirdPerson)
     {
@@ -427,7 +443,7 @@ void ARifleViewCharacter::StopSprint()
 void ARifleViewCharacter::UpdateAimMovement()
 {
     if (IsLocallyControlled() && !HasAuthority()) ServerSetStance(bAiming, bSprinting);
-    GetCharacterMovement()->MaxWalkSpeed = bSprinting ? 960.f : (bAiming ? 300.f : 600.f);
+    GetCharacterMovement()->MaxWalkSpeed = bSprinting ? RifleSprintSpeed : (bAiming ? 250.f : RifleWalkSpeed);
     // The supplied arm AnimBP and sensitivity graph still read this Blueprint property.
     if (auto* ADS = FindFProperty<FBoolProperty>(GetClass(), TEXT("ADS")))
         ADS->SetPropertyValue_InContainer(this, bAiming);
@@ -568,9 +584,8 @@ void ARifleViewCharacter::MulticastFire_Implementation(bool Aimed,uint8 ImpactSu
         FirstPersonWeapon->GetAnimInstance()->Montage_Play(CombatMontages[4]);
     if (!IsLocallyControlled()) return;
     URifleImpactLibrary::SpawnRifleImpact(this, MetalImpact, WoodImpact);
-    if (auto* Player = Cast<APlayerController>(Controller)) Player->ClientStartCameraShake(ShootShake);
-    AddControllerPitchInput(-.22f);
-    AddControllerYawInput(FMath::FRandRange(-.1f, .1f));
+    if (auto* Player = Cast<APlayerController>(Controller)) Player->ClientStartCameraShake(ShootShake, .35f);
+    PendingRecoil += FVector2D(-.22f, FMath::FRandRange(-.1f, .1f));
 }
 
 void ARifleViewCharacter::Reload()

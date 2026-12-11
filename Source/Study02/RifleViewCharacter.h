@@ -153,6 +153,7 @@ private:
     UPROPERTY() TObjectPtr<class UInputMappingContext> RifleMapping;
     // Fire, aimed fire, reload, empty reload, weapon fire, weapon reload, weapon empty reload.
     UPROPERTY() TArray<TObjectPtr<class UAnimMontage>> CombatMontages;
+    FVector2D PendingRecoil = FVector2D::ZeroVector;
     UPROPERTY() TSubclassOf<class UCameraShakeBase> ShootShake;
     UPROPERTY() TObjectPtr<class UMaterialInterface> MetalImpact;
     UPROPERTY() TObjectPtr<class UMaterialInterface> OpponentRim;
