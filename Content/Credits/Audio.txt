@@ -33,6 +33,14 @@ Headshot sound by MadPanCake, CC0. https://freesound.org/people/MadPanCake/sound
 Kill Sound/Impact by MadPanCake, CC0. https://freesound.org/people/MadPanCake/sounds/660768/
 HQ previews converted to mono PCM.
 
+Male Grunts by Kodack, CC0. Three nonlethal hit reactions trimmed from the HQ preview and converted to mono PCM.
+https://freesound.org/people/Kodack/sounds/256603/
+
+DeathGroan07: "07. Death Groan Male" from DEATH SOUNDS (Male) by VoiceBosch.
+https://opengameart.org/content/death-sounds-male-audio-pack
+CC BY-SA 4.0: https://creativecommons.org/licenses/by-sa/4.0/
+Original recording imported into Unreal Engine without edits.
+
 ReconRadioReady: End radio transmission by ReadeOnly and Police Radio Chirp by jimmefer, CC0.
 HQ previews mixed to mono with a 0.24 s chirp offset and softened tail.
 https://freesound.org/people/ReadeOnly/sounds/47646/

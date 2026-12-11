@@ -64,8 +64,11 @@ ARifleViewCharacter::ARifleViewCharacter(const FObjectInitializer& ObjectInitial
     ShotSound = Wave(TEXT("AK47Shot"));
     ReloadSound = Wave(TEXT("Reload"));
     BodyHitSound = Wave(TEXT("ConfirmBody"));
+    for (const TCHAR* Name : {TEXT("HurtGrunt1"), TEXT("HurtGrunt2"), TEXT("HurtGrunt3")})
+        HurtGrunts.Add(Wave(Name));
     HeadHitSound = Wave(TEXT("ConfirmHead"));
     KillSound = Wave(TEXT("ConfirmKill"));
+    DeathGroan = Wave(TEXT("DeathGroan07"));
     RadioReadySound = Wave(TEXT("ReconRadioReady"));
     ReconRequestSound = Wave(TEXT("ReconRequest"));
     ReconCompleteSound = Wave(TEXT("ReconComplete"));
@@ -469,6 +472,12 @@ void ARifleViewCharacter::ClientConfirmShot_Implementation(bool Headshot, bool K
         UGameplayStatics::PlaySound2D(this, KillSound, 2.15f);
 }
 
+void ARifleViewCharacter::ClientHurtGrunt_Implementation(uint8 Variant)
+{
+    if (IsLocallyControlled() && HurtGrunts.IsValidIndex(Variant))
+        UGameplayStatics::PlaySound2D(this, HurtGrunts[Variant], .72f);
+}
+
 void ARifleViewCharacter::PlayMuzzleFlash()
 {
     const bool bOwnerView = IsPlayerControlled() && IsLocallyControlled() && !bThirdPerson;
@@ -561,7 +570,15 @@ float ARifleViewCharacter::TakeDamage(float DamageAmount, const FDamageEvent& Da
     if (Applied <= 0.f) return 0.f;
     Health -= Applied;
     if (Health > 0.f)
+    {
         GetWorldTimerManager().SetTimer(HealthRegenTimer, this, &ARifleViewCharacter::RegenerateHealth, .1f, true, 4.1f);
+        const float Now = GetWorld()->GetTimeSeconds();
+        if (IsPlayerControlled() && Now >= NextHurtGruntTime && !HurtGrunts.IsEmpty())
+        {
+            NextHurtGruntTime = Now + .85f;
+            ClientHurtGrunt(FMath::RandHelper(HurtGrunts.Num()));
+        }
+    }
     else
         GetWorldTimerManager().ClearTimer(HealthRegenTimer);
     const APawn* Attacker = EventInstigator ? EventInstigator->GetPawn() : nullptr;
@@ -698,6 +715,7 @@ void ARifleViewCharacter::OnRep_Health()
     if (IsLocallyControlled())
         if (auto* Player = Cast<APlayerController>(Controller))
         {
+            UGameplayStatics::PlaySound2D(this, DeathGroan, .8f);
             DisableInput(Player);
             Player->ClientStopCameraShake(SprintShake, true);
             Player->ClientStopCameraShake(ShootShake, true);

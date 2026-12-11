@@ -355,7 +355,6 @@ void ATriggerCombatMode::SpawnReconTargets(APawn* Observer)
     {
         auto* Bot = GetWorld()->SpawnActor<ATriggerBotController>();
         if (!Bot) continue;
-        Bot->SetActorTickEnabled(false);
         if (Bot->PlayerState) Bot->PlayerState->SetPlayerName(bNear ? TEXT("BOT_NEAR") : TEXT("BOT_FAR"));
         if (bNear)
         {

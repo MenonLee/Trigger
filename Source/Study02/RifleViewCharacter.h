@@ -85,8 +85,12 @@ private:
     UFUNCTION(Client, Unreliable) void ClientShowHit(FVector_NetQuantizeNormal SourceDirection);
     UFUNCTION(Client, Reliable) void ClientConfirmShot(bool Headshot, bool Killed);
     UPROPERTY() TObjectPtr<class USoundWave> BodyHitSound;
+    UPROPERTY() TArray<TObjectPtr<class USoundWave>> HurtGrunts;
+    float NextHurtGruntTime = 0.f;
+    UFUNCTION(Client, Unreliable) void ClientHurtGrunt(uint8 Variant);
     UPROPERTY() TObjectPtr<class USoundWave> HeadHitSound;
     UPROPERTY() TObjectPtr<class USoundWave> KillSound;
+    UPROPERTY() TObjectPtr<class USoundWave> DeathGroan;
     UPROPERTY() TObjectPtr<class USoundWave> RadioReadySound;
     UPROPERTY() TObjectPtr<USoundWave> ReconRequestSound;
     UPROPERTY() TObjectPtr<USoundWave> ReconCompleteSound;
