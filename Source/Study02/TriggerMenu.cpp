@@ -727,53 +727,6 @@ void ATriggerCombatController::ServerRequestLobbyReturn_Implementation()
     if (State && State->Phase == ETriggerMatchPhase::Results) bReturnRequested = true;
 }
 
-void ATriggerCombatController::ShowResults()
-{
-    const auto* State = GetWorld()->GetGameState<ATriggerMatchState>();
-    if (!State) return;
-    if (ExitMenu) ToggleMenu();
-    auto Text = [](const FString& Value,int32 Size,FLinearColor Color=FLinearColor(.9f,.86f,.77f))
-    { return SNew(STextBlock).Text(FText::FromString(Value)).Font(TriggerMenuStyle::Font(Size)).ColorAndOpacity(Color); };
-    TSharedPtr<SVerticalBox> Rows;
-    ResultsMenu = SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-        .BorderBackgroundColor(FLinearColor(0.015f,.018f,.02f,.92f)).HAlign(HAlign_Center).VAlign(VAlign_Center)
-        [SNew(SBox).WidthOverride(850)[SAssignNew(Rows,SVerticalBox)]];
-    Rows->AddSlot().AutoHeight().Padding(0,0,0,18)[Text(TEXT("경기 종료"),36)];
-    Rows->AddSlot().AutoHeight().Padding(0,0,0,20)[SNew(SHorizontalBox)
-        +SHorizontalBox::Slot().FillWidth(.18f)[Text(TEXT("순위"),16)]
-        +SHorizontalBox::Slot().FillWidth(.62f)[Text(TEXT("플레이어"),16)]
-        +SHorizontalBox::Slot().FillWidth(.2f).HAlign(HAlign_Right)[Text(TEXT("킬 / 데스"),16)]];
-    int32 Rank = 1;
-    for (int32 I=0; I<State->Results.Num(); ++I)
-    {
-        const auto& Row = State->Results[I];
-        if (I && Row.Kills != State->Results[I-1].Kills) Rank = I+1;
-        const FLinearColor Color = PlayerState && PlayerState->GetPlayerId()==Row.PlayerId ? FLinearColor(.95f,.57f,.12f) : FLinearColor(.9f,.86f,.77f);
-        Rows->AddSlot().AutoHeight().Padding(0,10)[SNew(SHorizontalBox)
-            +SHorizontalBox::Slot().FillWidth(.18f)[Text(FString::Printf(TEXT("#%d"),Rank),22,Color)]
-            +SHorizontalBox::Slot().FillWidth(.62f)[Text(Row.Name,22,Color)]
-            +SHorizontalBox::Slot().FillWidth(.2f).HAlign(HAlign_Right)[Text(FString::Printf(TEXT("%d / %d"),Row.Kills,Row.Deaths),22,Color)]];
-    }
-    TWeakObjectPtr<ATriggerMatchState> WeakState(GetWorld()->GetGameState<ATriggerMatchState>());
-    Rows->AddSlot().AutoHeight().Padding(0,30,0,0)[SNew(STextBlock).Font(TriggerMenuStyle::Font(18)).ColorAndOpacity(FLinearColor(.95f,.57f,.12f))
-        .Text_Lambda([WeakState] { return FText::FromString(FString::Printf(TEXT("%d초 후 모두 로비로 돌아갑니다."),WeakState.IsValid()?WeakState->SecondsLeft():0)); })];
-    Rows->AddSlot().AutoHeight().Padding(0,14,0,0)[SNew(SHorizontalBox)
-        +SHorizontalBox::Slot().AutoWidth().Padding(0,0,10,0)[SNew(SButton)
-            .ButtonStyle(&TriggerMenuStyle::Button()).ContentPadding(FMargin(14,8))
-            .IsEnabled_Lambda([this]{return !bReturnRequested;})
-            .OnClicked_Lambda([this]{bReturnRequested=true; ServerRequestLobbyReturn(); return FReply::Handled();})
-            [SNew(STextBlock).Font(TriggerMenuStyle::Font(17)).Text_Lambda([this]{
-                return FText::FromString(bReturnRequested ? TEXT("다른 플레이어 대기 중") : TEXT("대기실로 돌아가기"));})]]
-        +SHorizontalBox::Slot().AutoWidth()[SNew(SButton)
-            .ButtonStyle(&TriggerMenuStyle::Button()).ContentPadding(FMargin(14,8))
-            .OnClicked_Lambda([this]{GetGameInstance()->GetSubsystem<UTriggerSessions>()->Leave(); return FReply::Handled();})
-            [Text(TEXT("로비로 나가기"),17)]]];
-    if (GetNetMode()==NM_ListenServer)
-        Rows->AddSlot().AutoHeight().Padding(0,6)[Text(TEXT("방장이 로비로 나가면 방이 종료됩니다."),14)];
-    GetWorld()->GetGameViewport()->AddViewportWidgetContent(ResultsMenu.ToSharedRef(),110);
-    UGameplayStatics::SpawnSound2D(this, ResultsMusic, .55f);
-    SetInputMode(FInputModeUIOnly()); bShowMouseCursor=true;
-}
 void ATriggerBotController::Tick(float Dt)
 {
     Super::Tick(Dt);

@@ -111,7 +111,7 @@ void UTriggerSessions::BindSessions()
             {
                 Busy = false;
                 if (Results) Results->SearchResults.RemoveAll([](const FOnlineSessionSearchResult& R) { return !R.Session.SessionSettings.Settings.Contains(RoomKey); });
-                Status = Ok ? (UsesEOS() ? TEXT("검색 완료 · 인터넷 방 목록") : TEXT("검색 완료 · 같은 LAN의 방만 표시됩니다.")) : TEXT("방 검색에 실패했습니다.");
+                Status = Ok ? TEXT("") : TEXT("방 검색에 실패했습니다. 새로고침으로 다시 시도하세요.");
             }));
         Joined = S->AddOnJoinSessionCompleteDelegate_Handle(FOnJoinSessionCompleteDelegate::CreateWeakLambda(this,
             [this](FName Name, EOnJoinSessionCompleteResult::Type Result)
