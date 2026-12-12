@@ -76,11 +76,22 @@ void ATriggerPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
     DOREPLIFETIME(ATriggerPlayerState, Host);
     DOREPLIFETIME(ATriggerPlayerState, Deaths);
 }
+const FTriggerArena& ATriggerLobbyState::ArenaAt(int32 Index)
+{
+    const auto& Maps = GetDefault<ATriggerLobbyState>()->Arenas;
+    static const FTriggerArena DefaultArena;
+    return Maps.IsValidIndex(Index) ? Maps[Index] : DefaultArena;
+}
+
 void ATriggerLobbyState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(ATriggerLobbyState, RoomName);
+    DOREPLIFETIME(ATriggerLobbyState, Capacity);
+    DOREPLIFETIME(ATriggerLobbyState, ArenaIndex);
     DOREPLIFETIME(ATriggerLobbyState, Bots);
+    DOREPLIFETIME(ATriggerLobbyState, MatchMinutes);
+    DOREPLIFETIME(ATriggerLobbyState, KillLimit);
     DOREPLIFETIME(ATriggerLobbyState, Starting);
 }
 bool ATriggerLobbyState::CanStart() const
@@ -105,7 +116,12 @@ void ATriggerMenuMode::BeginPlay()
     auto* State = GetGameState<ATriggerLobbyState>();
     auto* Session = GetGameInstance()->GetSubsystem<UTriggerSessions>();
     State->RoomName = Session->RoomName;
-    State->Bots = FMath::Clamp(UGameplayStatics::GetIntOption(OptionsString,TEXT("Bots"),0),0,5);
+    const int32 MapIndex = UGameplayStatics::GetIntOption(OptionsString,TEXT("Arena"),0);
+    State->ArenaIndex = State->Arenas.IsValidIndex(MapIndex) ? MapIndex : 0;
+    State->MatchMinutes = FMath::Clamp(UGameplayStatics::GetIntOption(OptionsString,TEXT("MatchSeconds"),600) / 60,1,60);
+    State->KillLimit = FMath::Clamp(UGameplayStatics::GetIntOption(OptionsString,TEXT("KillLimit"),30),1,100);
+    State->Capacity = FMath::Clamp(UGameplayStatics::GetIntOption(OptionsString,TEXT("Capacity"),6),2,6);
+    State->Bots = FMath::Clamp(UGameplayStatics::GetIntOption(OptionsString,TEXT("Bots"),0),0,State->Capacity-1);
     Session->Advertise(State->Bots, false);
 }
 void ATriggerMenuMode::GenericPlayerInitialization(AController* Player)
@@ -130,17 +146,17 @@ void ATriggerMenuMode::PreLogin(const FString& Options, const FString& Address, 
 {
     Super::PreLogin(Options, Address, Id, Error);
     auto* State = GetGameState<ATriggerLobbyState>();
-    if (State && (State->Starting || GetNumPlayers() + State->Bots >= 6)) Error = TEXT("Room full or starting");
+    if (State && (State->Starting || GetNumPlayers() + State->Bots >= State->Capacity)) Error = TEXT("Room full or starting");
 }
-bool ATriggerMenuController::IsRoom() const { return GetNetMode() != NM_Standalone; }
+bool ATriggerMenuController::IsRoom() const { return GetNetMode() != NM_Standalone || GetWorld()->URL.HasOption(TEXT("LocalRoom")); }
 void ATriggerMenuController::PreClientTravel(const FString& URL, ETravelType Type, bool Seamless)
 {
     Super::PreClientTravel(URL, Type, Seamless);
-    if (IsLocalController() && URL.Contains(TEXT("/PostApo_Rifle_Test")))
+    if (IsLocalController() && URL.Contains(TEXT("game=/Script/Study02.TriggerCombatMode")))
     {
         const auto* Lobby = GetWorld()->GetGameState<ATriggerLobbyState>();
         GetGameInstance()->GetSubsystem<UTriggerSessions>()->ShowCombatLoading(
-            FIntPoint(0, Lobby ? Lobby->PlayerArray.Num() : 0));
+            FIntPoint(0, Lobby ? Lobby->PlayerArray.Num() : 0), UGameplayStatics::GetIntOption(URL,TEXT("Arena"),0));
     }
 }
 
@@ -207,10 +223,25 @@ void ATriggerMenuController::ServerBots_Implementation(int32 Delta)
     auto* State = GetWorld()->GetGameState<ATriggerLobbyState>();
     auto* P = GetPlayerState<ATriggerPlayerState>();
     if (!State || !P || !P->Host || State->Starting || FMath::Abs(Delta) != 1) return;
-    State->Bots = FMath::Clamp(State->Bots + Delta, 0, 6 - State->PlayerArray.Num());
+    State->Bots = FMath::Clamp(State->Bots + Delta, 0, FMath::Max(0,State->Capacity - State->PlayerArray.Num()));
     State->ForceNetUpdate();
     GetGameInstance()->GetSubsystem<UTriggerSessions>()->Advertise(State->Bots, false);
 }
+void ATriggerMenuController::ServerSetRules_Implementation(int32 Minutes, int32 Kills, int32 MapIndex, int32 Capacity)
+{
+    auto* State = GetWorld()->GetGameState<ATriggerLobbyState>();
+    const auto* HostState = GetPlayerState<ATriggerPlayerState>();
+    if (!State || State->Starting || !HostState || !HostState->Host) return;
+    if (MapIndex != 0 && !State->Arenas.IsValidIndex(MapIndex)) return;
+    if (Capacity<2 || Capacity>6 || Capacity<State->PlayerArray.Num()+State->Bots) return;
+    State->Capacity = Capacity;
+    State->ArenaIndex = MapIndex;
+    GetGameInstance()->GetSubsystem<UTriggerSessions>()->Advertise(State->Bots,false);
+    State->MatchMinutes = FMath::Clamp(Minutes,1,60);
+    State->KillLimit = FMath::Clamp(Kills,1,100);
+    State->ForceNetUpdate();
+}
+
 void ATriggerMenuController::ServerStart_Implementation()
 {
     auto* State = GetWorld()->GetGameState<ATriggerLobbyState>();
@@ -218,7 +249,7 @@ void ATriggerMenuController::ServerStart_Implementation()
     if (!State || !P || !P->Host || !State->CanStart()) return;
     State->Starting = true;
     GetGameInstance()->GetSubsystem<UTriggerSessions>()->Advertise(State->Bots, true);
-    GetWorld()->ServerTravel(FString::Printf(TEXT("/Game/Game/Maps/PostApo_Rifle_Test?game=/Script/Study02.TriggerCombatMode?Bots=%d"), State->Bots));
+    GetWorld()->ServerTravel(FString::Printf(TEXT("%s?game=/Script/Study02.TriggerCombatMode?Arena=%d?Bots=%d?MatchSeconds=%d?KillLimit=%d?Capacity=%d"), *State->ArenaAt(State->ArenaIndex).Level, State->ArenaIndex, State->Bots, State->MatchMinutes * 60, State->KillLimit, State->Capacity));
 }
 void ATriggerMenuController::MenuAction(const FString& Action)
 {
@@ -246,7 +277,7 @@ void ATriggerCombatMode::PreLogin(const FString& Options, const FString& Address
 {
     Super::PreLogin(Options,Address,Id,Error);
     const int32 Bots=FMath::Clamp(UGameplayStatics::GetIntOption(OptionsString,TEXT("Bots"),0),0,5);
-    if (GetNumPlayers()+Bots>=6) Error=TEXT("Room full");
+    if (GetNumPlayers()+Bots>=FMath::Clamp(UGameplayStatics::GetIntOption(OptionsString,TEXT("Capacity"),6),2,6)) Error=TEXT("Room full");
 }
 void ATriggerCombatController::ClientPlayRadio_Implementation(USoundWave* Sound)
 {
@@ -260,6 +291,12 @@ void ATriggerCombatController::ClientPlayRadio_Implementation(USoundWave* Sound)
         ActiveRadio = Radio;
         Radio->Play();
     }
+}
+
+ATriggerCombatController::ATriggerCombatController()
+{
+    static ConstructorHelpers::FObjectFinder<USoundWave> Music(TEXT("/Game/Game/Audio/MechanolithResults"));
+    ResultsMusic = Music.Object;
 }
 
 void ATriggerCombatController::BeginPlay()
@@ -346,6 +383,10 @@ void ATriggerCombatController::UpdateRotation(float DeltaTime)
 void ATriggerCombatController::SetupInputComponent()
 {
     Super::SetupInputComponent();
+#if WITH_EDITOR
+    if (auto* Mode = GetWorld()->GetAuthGameMode<ATriggerCombatMode>())
+        InputComponent->BindKey(EKeys::K, IE_Pressed, Mode, &ATriggerCombatMode::EndPracticeMatch);
+#endif
     InputComponent->BindKey(EKeys::Four,IE_Pressed,this,&ATriggerCombatController::ToggleDrone);
     InputComponent->BindKey(EKeys::Escape,IE_Pressed,this,&ATriggerCombatController::ToggleMenu);
     InputComponent->BindKey(EKeys::M,IE_Pressed,this,&ATriggerCombatController::ToggleTacticalMap);
@@ -412,6 +453,14 @@ void ATriggerCombatMode::BeginPlay()
     }
 }
 #if WITH_EDITOR
+void ATriggerCombatMode::EndPracticeMatch()
+{
+    auto* State = GetGameState<ATriggerMatchState>();
+    if (!bReconPractice || !State || State->Phase != ETriggerMatchPhase::Playing) return;
+    State->PhaseEndsAt = State->GetServerWorldTimeSeconds();
+    CheckMatchEnd();
+}
+
 void ATriggerCombatMode::UpdatePracticeDrone(APawn* Observer, double Now)
 {
     if (PracticeObserver.Get() != Observer)
@@ -552,11 +601,24 @@ void ATriggerCombatMode::Tick(float Dt)
     }
 #endif
     if (State->Phase == ETriggerMatchPhase::Playing) CheckMatchEnd();
-    if (State->Phase == ETriggerMatchPhase::Results && Now >= State->PhaseEndsAt)
+    if (State->Phase == ETriggerMatchPhase::Results)
     {
+        if (Now < State->PhaseEndsAt)
+        {
+            for (auto It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+            {
+                const auto* Player = Cast<ATriggerCombatController>(It->Get());
+                if (!Player || !Player->HasRequestedLobbyReturn()) return;
+            }
+        }
         Returning = true;
+        // The lobby restores bot slots from MatchBots. AI controllers with PlayerStates
+        // otherwise travel alongside humans and occupy an extra player slot each.
+        for (TActorIterator<ATriggerBotController> It(GetWorld()); It; ++It)
+            It->Destroy();
+
         // Relative travel preserves the listening port used by connected clients.
-        GetWorld()->ServerTravel(FString::Printf(TEXT("/Game/Game/Maps/Trigger_Menu?game=/Script/Study02.TriggerMenuMode?Bots=%d%s"),MatchBots,GetNetMode()==NM_ListenServer ? TEXT("?listen") : TEXT("")),false);
+        GetWorld()->ServerTravel(FString::Printf(TEXT("/Game/Game/Maps/Trigger_Menu?game=/Script/Study02.TriggerMenuMode?Arena=%d?Bots=%d?MatchSeconds=%d?KillLimit=%d?Capacity=%d%s"),UGameplayStatics::GetIntOption(OptionsString,TEXT("Arena"),0),MatchBots,FMath::RoundToInt(MatchSeconds),State->KillLimit,UGameplayStatics::GetIntOption(OptionsString,TEXT("Capacity"),6),GetNetMode()==NM_ListenServer ? TEXT("?listen") : TEXT("?LocalRoom")),false);
     }
 }
 
@@ -630,11 +692,16 @@ void ATriggerCombatController::Tick(float Dt)
     {
         auto* Session = GetGameInstance()->GetSubsystem<UTriggerSessions>();
         if (State->Phase == ETriggerMatchPhase::WaitingForPlayers)
-            Session->ShowCombatLoading(State->LoadingPlayers);
+        {
+            Session->ShowCombatLoading(State->LoadingPlayers, FCString::Atoi(GetWorld()->URL.GetOption(TEXT("Arena="),TEXT("0"))));
+            // Start in the destination world so blocked map travel cannot consume the viewing time.
+            if (LoadingReadyAt == 0.) LoadingReadyAt = FPlatformTime::Seconds() + 3.;
+        }
         else
             Session->HideCombatLoading();
         const auto* Fighter = Cast<ARifleViewCharacter>(GetPawn());
         if (!bCombatLoaded && State->Phase == ETriggerMatchPhase::WaitingForPlayers &&
+            FPlatformTime::Seconds() >= LoadingReadyAt &&
             Fighter && Fighter->HasActorBegunPlay() && Fighter->IsLocallyControlled() &&
             GetWorld()->HasBegunPlay() && !GetWorld()->IsVisibilityRequestPending())
         {
@@ -654,6 +721,12 @@ void ATriggerCombatController::Tick(float Dt)
     }
     if (IsLocalController() && State->Phase == ETriggerMatchPhase::Results && !ResultsMenu && State->Results.Num()) ShowResults();
 }
+void ATriggerCombatController::ServerRequestLobbyReturn_Implementation()
+{
+    const auto* State = GetWorld()->GetGameState<ATriggerMatchState>();
+    if (State && State->Phase == ETriggerMatchPhase::Results) bReturnRequested = true;
+}
+
 void ATriggerCombatController::ShowResults()
 {
     const auto* State = GetWorld()->GetGameState<ATriggerMatchState>();
@@ -684,7 +757,21 @@ void ATriggerCombatController::ShowResults()
     TWeakObjectPtr<ATriggerMatchState> WeakState(GetWorld()->GetGameState<ATriggerMatchState>());
     Rows->AddSlot().AutoHeight().Padding(0,30,0,0)[SNew(STextBlock).Font(TriggerMenuStyle::Font(18)).ColorAndOpacity(FLinearColor(.95f,.57f,.12f))
         .Text_Lambda([WeakState] { return FText::FromString(FString::Printf(TEXT("%d초 후 모두 로비로 돌아갑니다."),WeakState.IsValid()?WeakState->SecondsLeft():0)); })];
+    Rows->AddSlot().AutoHeight().Padding(0,14,0,0)[SNew(SHorizontalBox)
+        +SHorizontalBox::Slot().AutoWidth().Padding(0,0,10,0)[SNew(SButton)
+            .ButtonStyle(&TriggerMenuStyle::Button()).ContentPadding(FMargin(14,8))
+            .IsEnabled_Lambda([this]{return !bReturnRequested;})
+            .OnClicked_Lambda([this]{bReturnRequested=true; ServerRequestLobbyReturn(); return FReply::Handled();})
+            [SNew(STextBlock).Font(TriggerMenuStyle::Font(17)).Text_Lambda([this]{
+                return FText::FromString(bReturnRequested ? TEXT("다른 플레이어 대기 중") : TEXT("대기실로 돌아가기"));})]]
+        +SHorizontalBox::Slot().AutoWidth()[SNew(SButton)
+            .ButtonStyle(&TriggerMenuStyle::Button()).ContentPadding(FMargin(14,8))
+            .OnClicked_Lambda([this]{GetGameInstance()->GetSubsystem<UTriggerSessions>()->Leave(); return FReply::Handled();})
+            [Text(TEXT("로비로 나가기"),17)]]];
+    if (GetNetMode()==NM_ListenServer)
+        Rows->AddSlot().AutoHeight().Padding(0,6)[Text(TEXT("방장이 로비로 나가면 방이 종료됩니다."),14)];
     GetWorld()->GetGameViewport()->AddViewportWidgetContent(ResultsMenu.ToSharedRef(),110);
+    UGameplayStatics::SpawnSound2D(this, ResultsMusic, .55f);
     SetInputMode(FInputModeUIOnly()); bShowMouseCursor=true;
 }
 void ATriggerBotController::Tick(float Dt)

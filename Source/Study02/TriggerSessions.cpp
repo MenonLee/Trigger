@@ -233,20 +233,27 @@ void UTriggerSessions::Host(const FString& Name)
     if (!S->CreateSession(0, NAME_GameSession, Settings)) { Busy = false; Status = TEXT("방 생성을 시작하지 못했습니다."); }
 }
 
+static int32 RoomAttribute(const FOnlineSessionSettings& Settings,FName Key,int32 Default,int32 Min,int32 Max)
+{
+    // EOS returns integer attributes as int64, LAN as int32.
+    const auto* Setting=Settings.Settings.Find(Key);
+    if(Setting && Setting->Data.GetType()==EOnlineKeyValuePairDataType::Int64){
+        int64 Value=0;
+        Setting->Data.GetValue(Value);
+        return FMath::Clamp<int64>(Value,Min,Max);
+    }
+    int32 Value=Default;
+    return Settings.Get(Key,Value)?FMath::Clamp(Value,Min,Max):Default;
+}
+
 int32 UTriggerSessions::RoomBotCount(const FOnlineSessionSettings& Settings)
 {
-    // EOS lobby searches return integer attributes as int64; NULL preserves int32.
-    const FName Key(TEXT("BOTS"));
-    const auto* Setting = Settings.Settings.Find(Key);
-    if (Setting && Setting->Data.GetType() == EOnlineKeyValuePairDataType::Int64)
-    {
-        int64 Count = 0;
-        Setting->Data.GetValue(Count);
-        return FMath::Clamp<int64>(Count, 0, 6);
-    }
-    int32 Count = 0;
-    Settings.Get(Key, Count);
-    return Count;
+    return RoomAttribute(Settings,TEXT("BOTS"),0,0,6);
+}
+
+int32 UTriggerSessions::RoomCapacity(const FOnlineSessionSettings& Settings)
+{
+    return RoomAttribute(Settings,TEXT("ROOM_CAPACITY"),6,2,6);
 }
 
 void UTriggerSessions::Join(int32 Index)
@@ -257,7 +264,7 @@ void UTriggerSessions::Join(int32 Index)
     bool Playing = false;
     const int32 Bots = RoomBotCount(R.Session.SessionSettings);
     R.Session.SessionSettings.Get(FName(TEXT("PLAYING")), Playing);
-    if (Playing || R.Session.NumOpenPublicConnections <= Bots) { Status = TEXT("참가 가능한 대기실을 선택해 주세요."); return; }
+    if (Playing || R.Session.SessionSettings.NumPublicConnections - R.Session.NumOpenPublicConnections + Bots >= RoomCapacity(R.Session.SessionSettings)) { Status = TEXT("참가 가능한 대기실을 선택해 주세요."); return; }
     if (auto S = Sessions())
     {
         Busy = true;
@@ -291,6 +298,11 @@ void UTriggerSessions::Advertise(int32 Bots, bool Playing)
     if (auto S = Sessions())
         if (auto* Room = S->GetNamedSession(NAME_GameSession))
         {
+            if (const auto* Lobby=GetWorld()->GetGameState<ATriggerLobbyState>())
+            {
+                Room->SessionSettings.Set(FName(TEXT("ROOM_CAPACITY")),Lobby->Capacity,EOnlineDataAdvertisementType::ViaOnlineServiceAndPing);
+                Room->SessionSettings.Set(FName(TEXT("ARENA_INDEX")),Lobby->ArenaIndex,EOnlineDataAdvertisementType::ViaOnlineServiceAndPing);
+            }
             Room->SessionSettings.Set(FName(TEXT("BOTS")), Bots, EOnlineDataAdvertisementType::ViaOnlineServiceAndPing);
             Room->SessionSettings.Set(FName(TEXT("PLAYING")), Playing, EOnlineDataAdvertisementType::ViaOnlineServiceAndPing);
             S->UpdateSession(NAME_GameSession, Room->SessionSettings);

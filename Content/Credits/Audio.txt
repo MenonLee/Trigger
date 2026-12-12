@@ -45,3 +45,8 @@ ReconRadioReady: End radio transmission by ReadeOnly and Police Radio Chirp by j
 HQ previews mixed to mono with a 0.24 s chirp offset and softened tail.
 https://freesound.org/people/ReadeOnly/sounds/47646/
 https://freesound.org/people/jimmefer/sounds/825989/
+
+Mechanolith by Kevin MacLeod (incompetech.com).
+https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100879
+Creative Commons Attribution 4.0: https://creativecommons.org/licenses/by/4.0/
+Match results edit: excerpt from 0:07 to 0:20, with edge fades.

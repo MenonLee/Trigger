@@ -21,12 +21,13 @@ class STUDY02_API UTriggerSessions : public UGameInstanceSubsystem
 public:
     virtual void Initialize(FSubsystemCollectionBase& Collection) override;
     virtual void Deinitialize() override;
-    void ShowCombatLoading(FIntPoint Players);
+    void ShowCombatLoading(FIntPoint Players, int32 MapIndex);
     void HideCombatLoading();
     void SetMenuMusic(bool Enabled);
     void PlayMenuTone(float Pitch = 1.f);
     bool UsesEOS() const;
     static int32 RoomBotCount(const class FOnlineSessionSettings& Settings);
+    static int32 RoomCapacity(const FOnlineSessionSettings& Settings);
     void Search();
     void Host(const FString& Name);
     void Join(int32 Index);
@@ -73,13 +74,28 @@ private:
     bool bHasRoomNickname = false;
 };
 
-UCLASS()
+USTRUCT()
+struct FTriggerArena
+{
+    GENERATED_BODY()
+    UPROPERTY() FString Name = TEXT("황무지");
+    UPROPERTY() FString Level = TEXT("/Game/Game/Maps/PostApo_Rifle_Test");
+    UPROPERTY() FString Preview = TEXT("BG_Wasteland");
+};
+
+UCLASS(Config=Game)
 class STUDY02_API ATriggerLobbyState : public AGameStateBase
 {
     GENERATED_BODY()
 public:
+    UPROPERTY(Config) TArray<FTriggerArena> Arenas;
+    UPROPERTY(Replicated, BlueprintReadOnly, Category="Room") int32 Capacity = 6;
+    UPROPERTY(Replicated, BlueprintReadOnly, Category="Room") int32 ArenaIndex = 0;
+    static const FTriggerArena& ArenaAt(int32 Index);
     UPROPERTY(Replicated) FString RoomName;
     UPROPERTY(Replicated) int32 Bots = 0;
+    UPROPERTY(Replicated, BlueprintReadOnly, Category="Room") int32 MatchMinutes = 10;
+    UPROPERTY(Replicated, BlueprintReadOnly, Category="Room") int32 KillLimit = 30;
     UPROPERTY(Replicated) bool Starting = false;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
     bool CanStart() const;
@@ -97,6 +113,7 @@ public:
     UFUNCTION(Server, Reliable) void ServerName(const FString& Name);
     UFUNCTION(Server, Reliable) void ServerReady();
     UFUNCTION(Server, Reliable) void ServerBots(int32 Delta);
+    UFUNCTION(Server, Reliable) void ServerSetRules(int32 Minutes, int32 Kills, int32 MapIndex, int32 Capacity);
     UFUNCTION(Server, Reliable) void ServerStart();
     UFUNCTION(Exec) void MenuAction(const FString& Action);
     void ShowPage(int32 Page);
@@ -129,6 +146,10 @@ public:
     virtual void BeginPlay() override;
     virtual void Tick(float Dt) override;
     void CheckMatchEnd();
+#if WITH_EDITOR
+    bool IsPracticeMap() const { return bReconPractice; }
+    void EndPracticeMatch();
+#endif
     virtual AActor* ChoosePlayerStart_Implementation(AController* Player) override;
     virtual void PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& Error) override;
 private:
@@ -157,8 +178,11 @@ public:
     virtual void UpdateRotation(float DeltaTime) override;
     virtual bool InputKey(const FInputKeyEventArgs& Params) override;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+    ATriggerCombatController();
     UFUNCTION(Server, Reliable) void ServerNickname(const FString& Name);
     UFUNCTION(Server, Reliable) void ServerCombatLoaded();
+    UFUNCTION(Server, Reliable) void ServerRequestLobbyReturn();
+    bool HasRequestedLobbyReturn() const { return bReturnRequested; }
     bool HasLoadedCombat() const { return bCombatLoaded; }
     UFUNCTION(Client, Reliable) void ClientPlayRadio(class USoundWave* Sound);
     FText RadioSubtitle;
@@ -166,8 +190,11 @@ public:
     void ToggleMenu();
     bool IsTacticalMapOpen() const { return bTacticalMapOpen; }
 private:
+    UPROPERTY() TObjectPtr<class USoundWave> ResultsMusic;
     TWeakObjectPtr<class UAudioComponent> ActiveRadio;
     bool bCombatLoaded = false;
+    double LoadingReadyAt = 0.;
+    bool bReturnRequested = false;
     bool bTacticalMapOpen = false;
     void ToggleTacticalMap();
     void ToggleDrone();
