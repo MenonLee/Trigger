@@ -9,7 +9,7 @@ param(
     [string]$EditorPath,
     [switch]$Headless,
     [ValidateSet('Meetup','Combat')]
-    [string]$Map = 'Meetup',
+    [string]$Map = 'Combat',
     [switch]$LowGraphics
 )
 $ErrorActionPreference = 'Stop'
@@ -18,7 +18,8 @@ $project = Join-Path $projectRoot 'Trigger.uproject'
 if (!(Test-Path -LiteralPath $project -PathType Leaf)) {
     throw 'Place this script in the Tools folder of the Trigger project.'
 }
-$mapName = if ($Map -eq 'Combat') { 'PostApo_Rifle_Test' } else { 'Multiplayer_Meetup' }
+if ($Map -eq 'Meetup') { Write-Warning 'The practice map was retired. Using the combat map.' }
+$mapName = 'PostApo_Rifle_Test'
 $mapPath = Join-Path $projectRoot "Content\Game\Maps\$mapName.umap"
 if (!(Test-Path -LiteralPath $mapPath -PathType Leaf)) {
     throw "Map $mapName is missing. Sync the project and its Git LFS assets."
@@ -38,11 +39,7 @@ if (!$EditorPath -or !(Test-Path -LiteralPath $EditorPath -PathType Leaf)) {
 }
 if ($Mode -eq 'Host') {
     if ($Address) { throw 'Use -Address with Join only.' }
-    $destination = if ($Map -eq 'Combat') {
-        "/Game/Game/Maps/${mapName}?game=/Script/Study02.TriggerCombatMode?listen?Bots=0"
-    } else {
-        "/Game/Game/Maps/${mapName}?listen?Bots=0?MatchSeconds=3600"
-    }
+    $destination = "/Game/Game/Maps/${mapName}?game=/Script/Study02.TriggerCombatMode?listen?Bots=0"
 } else {
     $ip = $null
     if (!$Address -or ![System.Net.IPAddress]::TryParse($Address, [ref]$ip) -or

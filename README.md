@@ -1,44 +1,32 @@
-# Trigger
+# TRIGGER
 
-Unreal Engine 5.7 기반 LAN 개인전 FPS 프로토타입입니다.
+Unreal Engine 5.7과 C++로 개발한 Windows 온라인 개인전 FPS입니다. 사람과 봇을 합쳐 2~6명이 황무지에서 경쟁합니다. 3연속 처치로 무전 정찰을, 5연속 처치로 드론 조종을 사용할 수 있습니다.
 
-## 프로젝트 열기
+## 프로젝트 실행
 
-Git LFS 설치 후 다음 명령으로 에셋까지 내려받습니다.
+Git LFS를 설치하고 프로젝트를 내려받습니다.
 
 ```sh
-git clone --branch develop https://github.com/MenonLee/Trigger.git
+git clone --branch main https://github.com/MenonLee/Trigger.git
 cd Trigger
 git lfs pull
 ```
 
-UE 5.7 및 Unreal C++ 빌드 도구가 설치된 Visual Studio 환경에서 `Trigger.uproject`를 엽니다. 필요하면 프로젝트 파일을 생성하고 `TriggerEditor`를 Development Editor / Win64로 빌드합니다. 빌드 결과물과 캐시는 저장소에 포함하지 않습니다.
+1. UE 5.7과 Visual Studio의 C++ 게임 개발 도구를 설치합니다. 필요한 경우 Trigger.uproject에서 프로젝트 파일을 생성하고 TriggerEditor를 Development Editor / Win64로 빌드합니다.
+2. [EOS 접속 안내](Docs/EOS-Team-Join.md)에 따라 로컬 인증 설정을 준비합니다. LAN 테스트는 `Tools/Start-Menu.ps1 -LAN`으로 실행합니다.
+3. 에디터에서 전체 메뉴를 확인하려면 Standalone으로 실행합니다. 멀티플레이에서 방을 만들고 참가자를 기다리거나 봇을 추가한 뒤 시작합니다.
 
-## 현재 작업 상태
+## 맵과 패키징
 
-- 에셋을 `Content/Assets`, 게임 기능을 `Content/Game`으로 정리
-- `Content/Game/Maps/PostApo_LAN_Test`: 임시 LAN 테스트 맵
-- `Content/Game/Maps/PostApo_Rifle_Test`: 1인칭 소총 테스트 맵
-- 소총 데모 기반 이동·점프·정조준·재장전·연발 사격
-- 정조준 카메라 전환 0.5초, FOV 90 → 65, 정조준 시 감도 감소
-- 점프 시작·공중·착지 상태의 정조준 전환 추가
+| 경로 | 용도 |
+|---|---|
+| Content/Game/Maps/Trigger_Menu.umap | 시작 화면, 방 목록, 대기실 |
+| Content/Game/Maps/PostApo_Rifle_Test.umap | 황무지 실전 맵, 전투와 경기 결과 |
 
-- 1인칭/3인칭 전환, 전신 애니메이션, 전투 HUD
-- 서버 판정 사격·탄약·재장전, 체력 100 / 소총 피해 25 / 사망 후 3초 리스폰
-- 서버 킬 집계, 실제 킬 수/순위 HUD, 최근 처치 킬로그 동기화
-- `Content/Game/Maps/Trigger_Menu`: 전경/창문/캐릭터 카메라를 사용하는 메인 메뉴·LAN 방 목록·대기실
-- 방 생성·검색·IP 직접 연결, 참가자 준비 동기화, 봇 추가/제거, 전투 맵 이동 및 나가기
+Windows 쿠킹 대상은 Config/DefaultGame.ini에 등록되어 있습니다. 황무지 맵의 내부 이름은 코드와 도구에서 공통으로 사용합니다.
 
-에디터의 호스트+클라이언트 2인 환경에서 양방향 피격, 체력 동기화, 벽에 의한 차단, 사망 및 리스폰 후 입력 복구를 확인했습니다. 상세 동작과 재검사 절차는 [체력·피해·리스폰](Docs/Combat.md)을 참고하세요. 별도 게임 프로세스 2개로 메뉴의 LAN 검색·참가·준비·전투 이동·방 종료 복귀도 확인했습니다. 메뉴 실행은 `Tools/Start-Menu.ps1`, 상세 내용은 [메뉴와 대기실](Docs/Menu.md)을 참고하세요. 승리 조건/경기 종료, 봇 전술 및 NavMesh 정비, 전체 패키징과 별도 PC LAN 통합 테스트는 후속 작업입니다.
+## 개발 자료
 
-팀원 PC에서 방장에게 접속하려면 [팀원용 EOS 실행·참가 안내](Docs/EOS-Team-Join.md)를 따라가세요.
-
-Windows에서 EOS 인터넷 방을 테스트하려면 [Epic 제품 설정 및 실행 방법](Docs/EOS.md)을 참고하세요.
-
-## 협업
-
-- 기획과 역할별 작업 순서: [3인 작업계획](Docs/LAN_FPS_개인전_기획안_및_3인_작업계획.md)
-- 에셋 경로와 관리 규칙: [에셋 구조](Docs/AssetStructure.md)
-- `.uasset`·`.umap`은 Git LFS로 관리하며, 동일 블루프린트와 맵의 동시 편집은 팀 내에서 조율합니다.
-- `Saved`, `Intermediate`, `DerivedDataCache`, `Binaries`, 로컬 백업은 공유하지 않습니다.
-- `Tools/Start-LANTest.ps1` 사용 전 본인 PC의 Unreal Editor 설치 경로를 설정합니다.
+- [에셋 구성](Docs/AssetStructure.md) · [메뉴와 대기실](Docs/Menu.md) · [전투 맵 접속 테스트](Docs/Meetup-Test.md)
+- [EOS 설정](Docs/EOS.md) · [성능 측정 기록](Docs/MapOptimization.md) · [초기 기획](Docs/LAN_FPS_개인전_기획안_및_3인_작업계획.md)
+- 외부 리소스 출처는 Content/Credits에 기록했습니다. .uasset과 .umap은 Git LFS로 관리합니다.

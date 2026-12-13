@@ -77,5 +77,6 @@ DerivedDataCache/*
 # Local backups and IDE migration logs
 /Backup/
 /UpgradeLog.htm
+__pycache__/
 
 /Config/UserEngine.ini

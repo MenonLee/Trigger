@@ -12,8 +12,8 @@
 이미 저장소가 있다면 프로젝트 폴더에서 PowerShell을 열고 실행하세요.
 
 ```powershell
-git switch develop
-git pull --ff-only origin develop
+git switch main
+git pull --ff-only origin main
 git lfs pull
 ```
 
@@ -21,7 +21,7 @@ git lfs pull
 
 ```powershell
 git lfs install
-git clone --branch develop https://github.com/MenonLee/Trigger.git
+git clone --branch main https://github.com/MenonLee/Trigger.git
 cd Trigger
 git lfs pull
 ```
