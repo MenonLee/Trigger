@@ -1,3 +1,4 @@
+# [AI: ChatGPT/Codex] 시작 - AI 지원 범위·개별 행 미분리
 """Run once in Unreal Editor: py <project>/Tools/SetupMenu.py. Creates a separate menu map."""
 import unreal
 from pathlib import Path
@@ -74,3 +75,4 @@ for actor in actors.get_all_level_actors():
 assert unreal.EditorLoadingAndSavingUtils.save_map(world, target)
 Path('D:/UnrealWorkspace/Study02/Saved/menu_setup.json').write_text(json.dumps({'map':target,'cameras':3,'saved':True}))
 unreal.log('TRIGGER menu setup completed')
+# [AI] 끝

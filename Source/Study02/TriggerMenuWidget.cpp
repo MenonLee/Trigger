@@ -1,3 +1,4 @@
+// [AI: ChatGPT/Codex] 시작 - AI 지원 범위·개별 행 미분리
 #include "TriggerMenuWidget.h"
 #include "TriggerMenuStyle.h"
 #include "TriggerMenu.h"
@@ -799,3 +800,4 @@ void ATriggerCombatController::ShowResults()
     SetInputMode(FInputModeUIOnly());
     bShowMouseCursor=true;
 }
+// [AI] 끝

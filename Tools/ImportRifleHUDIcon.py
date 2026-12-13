@@ -1,3 +1,4 @@
+# [AI: ChatGPT/Codex] 시작 - AI 지원 범위·개별 행 미분리
 """Import the generated weapon icon; run once in the editor, with PIE stopped."""
 import unreal
 from pathlib import Path
@@ -40,3 +41,4 @@ assert unreal.MaterialEditingLibrary.connect_material_expressions(gain, '', clip
 assert unreal.MaterialEditingLibrary.connect_material_property(clip, '', unreal.MaterialProperty.MP_OPACITY)
 unreal.MaterialEditingLibrary.recompile_material(material)
 for asset in [texture, material]: unreal.EditorAssetLibrary.save_loaded_asset(asset)
+# [AI] 끝

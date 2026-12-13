@@ -1,3 +1,4 @@
+// [AI: ChatGPT/Codex] 시작 - AI 지원 범위·개별 행 미분리
 #pragma once
 
 #include "CoreMinimal.h"
@@ -17,3 +18,4 @@ public:
     static bool ContainsPolygon(const TArray<FVector2D>& Polygon, FVector2D Point);
     static ATriggerCombatArea* Find(UWorld* World);
 };
+// [AI] 끝

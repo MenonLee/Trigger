@@ -1,3 +1,4 @@
+// [AI: ChatGPT/Codex] 시작 - AI 지원 범위·개별 행 미분리
 #include "TriggerMenu.h"
 #include "TriggerMatch.h"
 #include "TriggerCombatArea.h"
@@ -54,3 +55,4 @@ bool FTriggerMenuValidation::RunTest(const FString&)
     return true;
 }
 #endif
+// [AI] 끝

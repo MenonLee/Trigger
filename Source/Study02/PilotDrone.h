@@ -1,3 +1,4 @@
+// [AI: ChatGPT/Codex] 시작 - AI 지원 범위·개별 행 미분리
 #pragma once
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
@@ -44,3 +45,4 @@ private:
     FRotator Heading;
     double LastCommand = -10., NextShot = 0.;
 };
+// [AI] 끝

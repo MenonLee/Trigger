@@ -1,3 +1,4 @@
+# [AI: ChatGPT/Codex] 시작 - AI 지원 범위·개별 행 미분리
 """Run from editor console: py Tools/ProfileCombatMap.py before (or after).
 Captures three fixed views using current quality, at 100% screen percentage with no FPS cap.
 Does not save map or project settings. Stop PIE after completion.
@@ -71,3 +72,4 @@ def run():
     handle=unreal.register_slate_post_tick_callback(guarded_tick)
 
 run()
+# [AI] 끝

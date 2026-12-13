@@ -1,3 +1,4 @@
+// [AI: ChatGPT/Codex] 시작 - AI 지원 범위·개별 행 미분리
 #pragma once
 #include "CoreMinimal.h"
 #include "Fonts/SlateFontInfo.h"
@@ -50,3 +51,4 @@ inline const FEditableTextBoxStyle& Input()
     return Style;
 }
 }
+// [AI] 끝

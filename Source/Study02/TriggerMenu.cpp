@@ -1,3 +1,4 @@
+// [AI: ChatGPT/Codex] 시작 - AI 지원 범위·개별 행 미분리
 #include "TriggerMenu.h"
 #include "PilotDrone.h"
 #include "TriggerMenuWidget.h"
@@ -856,3 +857,4 @@ void ATriggerBotController::Tick(float Dt)
     }
 
 }
+// [AI] 끝

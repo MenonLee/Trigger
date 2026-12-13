@@ -1,3 +1,4 @@
+// [AI: ChatGPT/Codex] 시작 - AI 지원 범위·개별 행 미분리
 #pragma once
 
 #include "CoreMinimal.h"
@@ -33,3 +34,4 @@ private:
     UPROPERTY()
     TObjectPtr<class UMaterialInterface> RifleIcon;
 };
+// [AI] 끝

@@ -1,3 +1,4 @@
+# [AI: ChatGPT/Codex] 시작 - AI 지원 범위·개별 행 미분리
 """Run in two-player listen-server PIE; stop PIE after the test to discard teleports."""
 import unreal, json, traceback
 from pathlib import Path
@@ -75,3 +76,4 @@ def tick(dt):
     except Exception:
         result['error']=traceback.format_exc();out.write_text(json.dumps(result,indent=2));unreal.log_error(result['error']);unreal.unregister_slate_post_tick_callback(handle)
 handle=unreal.register_slate_post_tick_callback(tick)
+# [AI] 끝

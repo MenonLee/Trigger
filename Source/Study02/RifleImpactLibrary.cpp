@@ -1,3 +1,4 @@
+// [AI: ChatGPT/Codex] 시작 - AI 지원 범위·개별 행 미분리
 #include "RifleImpactLibrary.h"
 #include "Components/DecalComponent.h"
 #include "Engine/World.h"
@@ -42,3 +43,4 @@ UDecalComponent* URifleImpactLibrary::SpawnRifleImpact(APawn* Shooter, UMaterial
     }
     return Decal;
 }
+// [AI] 끝

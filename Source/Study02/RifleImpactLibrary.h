@@ -1,3 +1,4 @@
+// [AI: ChatGPT/Codex] 시작 - AI 지원 범위·개별 행 미분리
 #pragma once
 
 #include "CoreMinimal.h"
@@ -17,3 +18,4 @@ public:
     UFUNCTION(BlueprintCallable, Category="Rifle|Impact")
     static UDecalComponent* SpawnRifleImpact(APawn* Shooter, UMaterialInterface* MetalDecal, UMaterialInterface* WoodDecal);
 };
+// [AI] 끝

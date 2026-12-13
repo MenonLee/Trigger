@@ -1,3 +1,4 @@
+// [AI: ChatGPT/Codex] 시작 - AI 지원 범위·개별 행 미분리
 #include "TriggerMatch.h"
 #include "Net/UnrealNetwork.h"
 
@@ -23,3 +24,4 @@ bool ATriggerMatchState::ShouldFinish(int32 TopKills, int32 Limit, double Remain
 {
     return TopKills >= Limit || Remaining <= 0;
 }
+// [AI] 끝

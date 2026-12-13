@@ -1,3 +1,4 @@
+# [AI: ChatGPT/Codex] 시작 - AI 지원 범위·개별 행 미분리
 """Inspect streaming pressure at all arena spawns; writes stats to the Unreal log.
 Run with one-player PIE stopped. Does not save the map. Stop PIE to finish.
 """
@@ -53,3 +54,4 @@ def run():
             unreal.log_error(traceback.format_exc());unreal.unregister_slate_post_tick_callback(handle)
     handle=unreal.register_slate_post_tick_callback(guarded)
 run()
+# [AI] 끝

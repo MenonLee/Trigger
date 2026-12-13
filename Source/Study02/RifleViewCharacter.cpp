@@ -1,3 +1,4 @@
+// [AI: ChatGPT/Codex] 시작 - AI 지원 범위·개별 행 미분리
 #include "RifleViewCharacter.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
@@ -961,3 +962,4 @@ void ARifleViewCharacter::Respawn()
     }
     SetLifeSpan(FMath::Max(.1f,10.f-(GetWorld()->GetTimeSeconds()-DeathTime)));
 }
+// [AI] 끝

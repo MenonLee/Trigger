@@ -1,3 +1,4 @@
+// [AI: ChatGPT/Codex] 시작 - AI 지원 범위·개별 행 미분리
 #include "PilotDrone.h"
 #include "Components/AudioComponent.h"
 #include "NiagaraComponent.h"
@@ -240,3 +241,4 @@ void APilotDrone::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
     DOREPLIFETIME(APilotDrone,LaunchHeight);
 }
 
+// [AI] 끝

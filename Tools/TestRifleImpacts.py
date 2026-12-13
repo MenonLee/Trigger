@@ -1,3 +1,4 @@
+# [AI: ChatGPT/Codex] 시작 - AI 지원 범위·개별 행 미분리
 import unreal,time,json,traceback
 from pathlib import Path
 # Run in a fresh PostApo_Rifle_Test PIE session; Stop restores all runtime fixture changes.
@@ -70,3 +71,4 @@ def tick_impacts(dt):
   (report_dir/'impact_test_error.txt').write_text(traceback.format_exc())
   unreal.unregister_slate_post_tick_callback(impact_handle)
 impact_handle=unreal.register_slate_post_tick_callback(tick_impacts)
+# [AI] 끝

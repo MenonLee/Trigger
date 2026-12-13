@@ -1,3 +1,4 @@
+# [AI: ChatGPT/Codex] 시작 - AI 지원 범위·개별 행 미분리
 """Run in two-player listen-server PIE. Stop PIE to discard test scores and players."""
 import unreal,json,traceback,time
 from pathlib import Path
@@ -63,3 +64,4 @@ def run():
         unreal.unregister_slate_post_tick_callback(handle)
     handle=unreal.register_slate_post_tick_callback(tick)
 run()
+# [AI] 끝

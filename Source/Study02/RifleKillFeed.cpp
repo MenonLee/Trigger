@@ -1,3 +1,4 @@
+// [AI: ChatGPT/Codex] 시작 - AI 지원 범위·개별 행 미분리
 #include "RifleKillFeed.h"
 #include "RifleViewCharacter.h"
 #include "TriggerMenu.h"
@@ -47,3 +48,4 @@ void ARifleKillFeed::RecordKill(UWorld* World, APlayerState* Killer, APlayerStat
     if (Feed->Entries.Num() > 5) Feed->Entries.SetNum(5);
     Feed->ForceNetUpdate();
 }
+// [AI] 끝

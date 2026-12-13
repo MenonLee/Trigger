@@ -1,3 +1,4 @@
+// [AI: ChatGPT/Codex] 시작 - AI 지원 범위·개별 행 미분리
 #include "RifleHUD.h"
 #include "PilotDrone.h"
 #include "Engine/TextureRenderTarget2D.h"
@@ -729,3 +730,4 @@ void ARifleHUD::DrawScoreboard()
     if (const auto* Pawn=Cast<ARifleViewCharacter>(PlayerOwner->GetPawn()); Pawn && Pawn->Health>0 && Pawn->OutOfBoundsDeadline>0)
         Label(FString::Printf(TEXT("전투 구역으로 복귀하세요  %d"),FMath::Clamp(FMath::CeilToInt(Pawn->OutOfBoundsDeadline-Match->GetServerWorldTimeSeconds()),0,4)),Left+36,Top+550,18,FLinearColor(1,.3f,.16f));
 }
+// [AI] 끝

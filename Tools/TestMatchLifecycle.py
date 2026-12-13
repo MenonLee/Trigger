@@ -1,3 +1,4 @@
+# [AI: ChatGPT/Codex] 시작 - AI 지원 범위·개별 행 미분리
 """Run in a fresh two-player combat-mode PIE; modifies runtime state only."""
 import json
 import traceback
@@ -84,3 +85,4 @@ def tick(dt):
         unreal.log_error(result["error"])
         unreal.unregister_slate_post_tick_callback(handle)
 handle=unreal.register_slate_post_tick_callback(tick)
+# [AI] 끝

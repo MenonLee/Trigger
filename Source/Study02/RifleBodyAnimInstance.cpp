@@ -1,3 +1,4 @@
+// [AI: ChatGPT/Codex] 시작 - AI 지원 범위·개별 행 미분리
 #include "RifleBodyAnimInstance.h"
 #include "RifleViewCharacter.h"
 #include "Animation/AnimInstanceProxy.h"
@@ -508,3 +509,4 @@ URifleBodyAnimInstance::URifleBodyAnimInstance()
 
 FAnimInstanceProxy* URifleBodyAnimInstance::CreateAnimInstanceProxy() { return new FRifleBodyProxy(this); }
 void URifleBodyAnimInstance::DestroyAnimInstanceProxy(FAnimInstanceProxy* Proxy) { delete Proxy; }
+// [AI] 끝

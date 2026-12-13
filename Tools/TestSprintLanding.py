@@ -1,3 +1,4 @@
+# [AI: ChatGPT/Codex] 시작 - AI 지원 범위·개별 행 미분리
 import unreal,time,json,traceback
 from pathlib import Path
 # Run in PostApo_Rifle_Test PIE. Stop PIE restores the temporary platform.
@@ -52,3 +53,4 @@ def tick(dt):
   data['phase']+=1;data['t']=now
  except:finish(traceback.format_exc())
 handle=unreal.register_slate_post_tick_callback(tick)
+# [AI] 끝

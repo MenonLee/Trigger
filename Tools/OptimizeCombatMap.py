@@ -1,3 +1,4 @@
+# [AI: ChatGPT/Codex] 시작 - AI 지원 범위·개별 행 미분리
 """Optimize PostApo props without deleting source texture data or gameplay geometry.
 Run with PIE stopped. Previous settings are recorded in Saved/MapOptimization/changes.json.
 """
@@ -58,3 +59,4 @@ for a in actors.get_all_level_actors():
 assert verified==sum(counts.values()),(verified,counts)
 assert len([a for a in actors.get_all_level_actors() if 'ArenaSpawn' in [str(t) for t in a.tags]])==12
 (out/'result.json').write_text(json.dumps({'textures':len(changed_textures),'components':counts,'verified':verified},indent=2))
+# [AI] 끝

@@ -1,3 +1,4 @@
+# [AI: ChatGPT/Codex] 시작 - AI 지원 범위·개별 행 미분리
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)]
@@ -67,3 +68,4 @@ if ($Headless) {
     $proc = Start-Process -FilePath $EditorPath -ArgumentList $launchArgs -PassThru
 }
 [pscustomobject]@{ Mode=$Mode; ProcessId=$proc.Id; Destination=$destination; Port=$Port; Log=$logPath }
+# [AI] 끝

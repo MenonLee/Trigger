@@ -1,3 +1,4 @@
+# [AI: ChatGPT/Codex] 시작 - AI 지원 범위·개별 행 미분리
 import unreal, json, math, shutil
 from pathlib import Path
 ROOT=Path('D:/UnrealWorkspace/Study02')
@@ -80,3 +81,4 @@ assert level.save_current_level()
 (ROOT/'Saved/arena_setup.json').write_text(json.dumps({'polygon':POLYGON,'spawns':rows,'capsule':[r,hh],'candidates':len(candidates)},indent=2))
 unreal.EditorLevelLibrary.set_level_viewport_camera_info(unreal.Vector(0,2000,27000),unreal.Rotator(pitch=-89.9,yaw=0,roll=0))
 actors.set_selected_level_actors([area])
+# [AI] 끝

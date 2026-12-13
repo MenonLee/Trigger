@@ -1,3 +1,4 @@
+# [AI: ChatGPT/Codex] 시작 - AI 지원 범위·개별 행 미분리
 """Run in fresh 2-player listen-server PIE. Uses real client RPCs, no saved map changes.
 Stop PIE afterwards to discard the temporary test positions/wall.
 """
@@ -195,3 +196,4 @@ def tick(dt):
         unreal.unregister_slate_post_tick_callback(handle)
 
 handle = unreal.register_slate_post_tick_callback(tick)
+# [AI] 끝

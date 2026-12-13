@@ -1,3 +1,4 @@
+// [AI: ChatGPT/Codex] 시작 - AI 지원 범위·개별 행 미분리
 #pragma once
 #include "Widgets/SCompoundWidget.h"
 class ATriggerMenuController;
@@ -34,3 +35,4 @@ private:
     int32 Selected = INDEX_NONE;
     FString Signature;
 };
+// [AI] 끝

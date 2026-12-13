@@ -1,3 +1,4 @@
+// [AI: ChatGPT/Codex] 시작 - AI 지원 범위·개별 행 미분리
 #include "TriggerCombatArea.h"
 #include "Components/SplineComponent.h"
 #include "EngineUtils.h"
@@ -35,3 +36,4 @@ bool ATriggerCombatArea::ContainsPolygon(const TArray<FVector2D>& Polygon, FVect
     }
     return Inside;
 }
+// [AI] 끝

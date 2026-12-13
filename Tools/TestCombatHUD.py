@@ -1,3 +1,4 @@
+# [AI: ChatGPT/Codex] 시작 - AI 지원 범위·개별 행 미분리
 """Run in fresh PIE with `py .../Tools/TestCombatHUD.py`; inspect HUD during the ADS phase."""
 import unreal, time, json, traceback
 from pathlib import Path
@@ -45,3 +46,4 @@ def tick(dt):
     except Exception:
         finish(traceback.format_exc())
 handle = unreal.register_slate_post_tick_callback(tick)
+# [AI] 끝

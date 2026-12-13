@@ -1,3 +1,4 @@
+# [AI: ChatGPT/Codex] 시작 - AI 지원 범위·개별 행 미분리
 """Set only the startup map keys, preserving unrelated local engine settings."""
 from pathlib import Path
 import re
@@ -19,3 +20,4 @@ for key in ('GameDefaultMap', 'EditorStartupMap'):
 text = text[:start] + block + text[end:]
 path.write_text(text, encoding='utf-8')
 print('Startup maps set to Trigger_Menu; other engine settings preserved.')
+# [AI] 끝

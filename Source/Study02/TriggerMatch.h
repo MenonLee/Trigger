@@ -1,3 +1,4 @@
+// [AI: ChatGPT/Codex] 시작 - AI 지원 범위·개별 행 미분리
 #pragma once
 
 #include "CoreMinimal.h"
@@ -33,3 +34,4 @@ public:
     static bool AllowsCombat(const UWorld* World);
     static bool ShouldFinish(int32 TopKills, int32 Limit, double Remaining);
 };
+// [AI] 끝
